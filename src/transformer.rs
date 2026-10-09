@@ -334,7 +334,7 @@ fn feed_forward(
 fn gelu(
     x: &TypedTensor<f32>,
     backend: &mut CpuBackend,
-) -> Result<TypedTensor<f32>, Box<dyn Error>> {
+) -> tenferro_tensor::Result<TypedTensor<f32>> {
     let c2 = TypedTensor::<f32>::from_vec_col_major(vec![], vec![0.044715f32])?;
     let c3 = {
         let value = (2.0f32 / std::f32::consts::PI).sqrt();
