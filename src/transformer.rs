@@ -284,6 +284,7 @@ fn multi_head_attention(
     Ok(x)
 }
 
+/*
 fn feed_forward(
     x: &TypedTensor<f32>,
     layer: &Layer,
@@ -309,6 +310,52 @@ fn feed_forward(
 
     // x = layer.w22 * x + layer.b22
     let x = layer.w22.matmul(&x, backend)?.add(&layer.b22, backend)?;
+
+    Ok(x)
+}
+*/
+
+fn feed_forward(
+    x: &TypedTensor<f32>,
+    layer: &Layer,
+    backend: &mut CpuBackend,
+) -> Result<TypedTensor<f32>, Box<dyn Error>> {
+    // x = layer.w21 * x + layer.b21
+    let x = layer.w21.matmul(x, backend)?.add(&layer.b21, backend)?;
+
+    let x = gelu(&x, backend)?;
+
+    // x = layer.w22 * x + layer.b22
+    let x = layer.w22.matmul(&x, backend)?.add(&layer.b22, backend)?;
+
+    Ok(x)
+}
+
+fn gelu(
+    x: &TypedTensor<f32>,
+    backend: &mut CpuBackend,
+) -> Result<TypedTensor<f32>, Box<dyn Error>> {
+    let c2 = TypedTensor::<f32>::from_vec_col_major(vec![], vec![0.044715f32])?;
+    let c3 = {
+        let value = (2.0f32 / std::f32::consts::PI).sqrt();
+        TypedTensor::<f32>::from_vec_col_major(vec![], vec![value])?
+    };
+    let c4 = TypedTensor::<f32>::from_vec_col_major(vec![], vec![1.0f32])?;
+    let c5 = TypedTensor::<f32>::from_vec_col_major(vec![], vec![0.5f32])?;
+
+    // This formula is based on the paper that introduced GELU.
+    // https://arxiv.org/abs/1606.08415
+    // x = (tanh.((x .^ 3 * 0.044715f0 + x) * √(2.0f0 / π)) .+ 1.0f0) .* x * 0.5f0
+    let x = x
+        .mul(x, backend)?
+        .mul(x, backend)?
+        .mul(&c2, backend)?
+        .add(x, backend)?
+        .mul(&c3, backend)?
+        .tanh(backend)?
+        .add(&c4, backend)?
+        .mul(x, backend)?
+        .mul(&c5, backend)?;
 
     Ok(x)
 }
@@ -342,7 +389,7 @@ pub fn transformer(
         let y = layer_norm(&x, &layer.g2, &layer.t2, model, backend)?;
 
         // y = feed_forward(y, layer, model)
-        let y = feed_forward(&y, layer, model, backend)?;
+        let y = feed_forward(&y, layer, backend)?;
 
         // x += y
         x = x.add(&y, backend)?;
