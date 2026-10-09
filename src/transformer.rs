@@ -16,10 +16,11 @@
 
 use std::error::Error;
 use std::iter::zip;
+use std::marker::Sized;
 
 use tenferro_cpu::CpuBackend;
 use tenferro_einsum::TypedTensorEinsumExt;
-use tenferro_runtime::{TypedTensor, TypedTensorSessionOpsExt};
+use tenferro_runtime::{BackendSession, TypedTensor, TypedTensorSessionOpsExt};
 
 use crate::model::{Layer, Model};
 
@@ -330,6 +331,28 @@ fn feed_forward(
 
     Ok(x)
 }
+
+trait GeneralTensorSessionOpsExt: Sized {
+    fn add(&self, rhs: &Self, session: &mut dyn BackendSession) -> tenferro_tensor::Result<Self>;
+    fn mul(&self, rhs: &Self, session: &mut dyn BackendSession) -> tenferro_tensor::Result<Self>;
+    fn tanh(&self, session: &mut dyn BackendSession) -> tenferro_tensor::Result<Self>;
+}
+
+impl GeneralTensorSessionOpsExt for TypedTensor<f32> {
+    fn add(&self, rhs: &Self, session: &mut dyn BackendSession) -> tenferro_tensor::Result<Self> {
+        TypedTensorSessionOpsExt.add(&self, rhs, session)
+    }
+
+    fn mul(&self, rhs: &Self, session: &mut dyn BackendSession) -> tenferro_tensor::Result<Self> {
+        TypedTensorSessionOpsExt.mul(&self, rhs, session)
+    }
+
+    fn tanh(&self, rhs: &Self, session: &mut dyn BackendSession) -> tenferro_tensor::Result<Self> {
+        TypedTensorSessionOpsExt.tanh(&self, session)
+    }
+}
+
+// no?
 
 fn gelu(
     x: &TypedTensor<f32>,
