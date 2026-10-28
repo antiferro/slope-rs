@@ -26,6 +26,7 @@ use tenferro_runtime::{TypedTensor, TypedTensorSessionOpsExt};
 
 pub mod loader;
 pub mod model;
+pub mod nn;
 pub mod tokenizer;
 pub mod transformer;
 
