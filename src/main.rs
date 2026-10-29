@@ -230,7 +230,12 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 */
 
+use std::collections::HashMap;
 use std::error::Error;
+use std::fs::File;
+use std::io::BufReader;
+
+use serde_json::Value;
 
 use safetenferro::load_safetensors_permuted;
 
@@ -240,17 +245,19 @@ fn main() -> Result<(), Box<dyn Error>> {
     let model_dir = &args[1];
 
     let tensors = {
-        let path = format!("{model_dir}/model.safetensors");
+        let path = &format!("{}/model.safetensors", model_dir);
         load_safetensors_permuted(path)?
     };
-
-    println!("{tensors:?}");
+    let _config: HashMap<String, Value> = {
+        let path = &format!("{}/config.json", model_dir);
+        let file = File::open(path)?;
+        let reader = BufReader::new(file);
+        serde_json::from_reader(reader)?
+    };
 
     for key in tensors.keys() {
         println!("{key}");
     }
-
-    // Bfloat!!
 
     Ok(())
 }
