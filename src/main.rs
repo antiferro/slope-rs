@@ -14,6 +14,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+/*
 use std::collections::HashMap;
 use std::error::Error;
 use std::fs::File;
@@ -224,6 +225,32 @@ fn main() -> Result<(), Box<dyn Error>> {
             "tokens"
         }
     );
+
+    Ok(())
+}
+*/
+
+use std::error::Error;
+
+use safetenferro::load_safetensors_permuted;
+
+fn main() -> Result<(), Box<dyn Error>> {
+    let args: Vec<String> = std::env::args().collect();
+
+    let model_dir = &args[1];
+
+    let tensors = {
+        let path = format!("{model_dir}/model.safetensors");
+        load_safetensors_permuted(path)?
+    };
+
+    println!("{tensors:?}");
+
+    for key in tensors.keys() {
+        println!("{key}");
+    }
+
+    // Bfloat!!
 
     Ok(())
 }

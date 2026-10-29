@@ -10,3 +10,6 @@ tenferro-cpu = "0.7"
 tenferro-einsum = "0.7"
 tenferro-runtime = "0.7"
 tenferro-tensor = "0.7"
+
+safetenferro = { git = "https://github.com/krswm/safetenferro.git" }
+antiferro-pretty = { git = "https://github.com/krswm/antiferro-pretty.git" }
