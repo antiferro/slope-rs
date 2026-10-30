@@ -1,3 +1,44 @@
+## My Note
+
+News! tenferro v0.8.0 is released!
+Big changes for me are: NN operation support by tenferro side!
+https://docs.rs/tenferro-runtime/latest/tenferro_runtime/trait.TensorSessionOpsExt.html
+
+- `sigmoid`
+- silu! (useful for me, in llama2 and stable diffusion)
+- softplus
+- gelu! (useful for me, in gpt2 and stable diffusion)
+  gelu_tanh uses the same formula that I've used (the tanh approximated one)
+  plain `gelu`: I'm afraid of a slight slowdown by calculation of error function (?) (for ML I think highly accuracy is not needed;
+  maybe for some purposes the exact GeLU is useful) I'll stick with gelu_tanh in my projects
+- reduce_mean
+- softmax! (useful for me, everywhere)
+- log_softmax and masked_softamx, masked_log_softmax
+- layer_norm! (useful for me in gpt2 and stable diffusion)
+- rns_norm! (uselful for me in llama2)
+- `take_along_axis`! (it can be useful in token embedding!)
+
+Also!:
+
+- (Dtype) convert and cast
+- erf
+- compare
+- gather (what is this?)
+- scatter (?)
+- slice and `dynamic_slice`, `dynamic_update_slice`
+- pad
+- concatenate (may be useful for kv cacheing!)
+- reverse
+- `reduce_max` and `reduce_min`, `reduce_prod`, `reduce_sum_squares` (it might be good for softmax implementation from scratch but tenferro v0.8.0 already ships with softmax)
+- tril and triu (not useful for me just now since I'm using kv cache in my implementations instead of masked self attention, it might be useful for CLIP inference tho)
+- `extract_diag`, `embed_diag`
+- BF16 is "proof" (?)
+
+Ok Then, from now:
+I'll use these pre-defined nn operators in my Rust inference engine projects.
+I'll implement nn operations from scratch in Julia
+so that I won't miss how nn operations, which are usually pre-defined by ml packages, work.
+
 # GPT-2 Inference with tenferro
 
 I built a GPT-2 inference engine from scratch in Rust.
