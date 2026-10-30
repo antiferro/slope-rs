@@ -239,25 +239,28 @@ use serde_json::Value;
 
 use safetenferro::load_safetensors_permuted;
 
+pub mod llama2_model;
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
 
     let model_dir = &args[1];
 
-    let tensors = {
-        let path = &format!("{}/model.safetensors", model_dir);
-        load_safetensors_permuted(path)?
-    };
-    let _config: HashMap<String, Value> = {
-        let path = &format!("{}/config.json", model_dir);
-        let file = File::open(path)?;
-        let reader = BufReader::new(file);
-        serde_json::from_reader(reader)?
-    };
+    let _model = {
+        let tensors = {
+            let path = &format!("{}/model.safetensors", model_dir);
+            load_safetensors_permuted(path)?
+        };
 
-    for key in tensors.keys() {
-        println!("{key}");
-    }
+        let config: HashMap<String, Value> = {
+            let path = &format!("{}/config.json", model_dir);
+            let file = File::open(path)?;
+            let reader = BufReader::new(file);
+            serde_json::from_reader(reader)?
+        };
+
+        llama2_model::get_model(tensors, config)?
+    };
 
     Ok(())
 }
