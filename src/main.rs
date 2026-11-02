@@ -230,22 +230,32 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 */
 
+/*
 use std::collections::HashMap;
-use std::error::Error;
 use std::fs::File;
 use std::io::BufReader;
 
 use serde_json::Value;
 
 use safetenferro::load_safetensors_permuted;
+*/
 
-pub mod llama2_model;
+use std::error::Error;
+
+pub mod llama2;
+
+use crate::llama2::run_llama2;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
 
+    let temperature = 1.0f32;
+    let top_p = 0.9f32;
     let model_dir = &args[1];
 
+    run_llama2(temperature, top_p, model_dir)?;
+
+    /*
     let _model = {
         let tensors = {
             let path = &format!("{}/model.safetensors", model_dir);
@@ -261,6 +271,7 @@ fn main() -> Result<(), Box<dyn Error>> {
 
         llama2_model::get_model(tensors, config)?
     };
+    */
 
     Ok(())
 }
