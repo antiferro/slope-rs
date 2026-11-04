@@ -3,10 +3,37 @@ use std::error::Error;
 use std::fs::File;
 use std::io::BufReader;
 
+use serde::Deserialize;
 use serde_json::Value;
 use tenferro_runtime::Tensor;
 
 use safetenferro::load_safetensors_permuted;
+
+#[derive(Deserialize)]
+struct ModelTokenizerJson {
+    r#type: Value, // First time I use a raw identifier in *real* code!
+    dropout: Value,
+    unk_token: Value,
+    continuing_subword_prefix: Value,
+    end_of_word_suffix: Value,
+    fuse_unk: Value,
+    byte_fallback: Value,
+    vocab: HashMap<String, usize>,
+    merges: Vec<String>,
+}
+
+#[derive(Deserialize)]
+struct TokenizerJson {
+    version: Value,
+    truncation: Value,
+    padding: Value,
+    added_tokens: Value,
+    normalizer: Value,
+    pre_tokenizer: Value,
+    post_processor: Value,
+    decoder: Value,
+    model: ModelTokenizerJson,
+}
 
 struct Layer {
     input_layernorm: Tensor,
@@ -21,6 +48,9 @@ struct Layer {
 }
 
 struct Model {
+    token_to_id: HashMap<String, usize>,
+    id_to_token: HashMap<usize, String>,
+    ranks: HashMap<(String, String), usize>,
     num_h: usize,
     num_k: usize,
     num_i: usize,
@@ -35,15 +65,54 @@ struct Model {
 fn read_model(model_dir: &str) -> Result<Model, Box<dyn Error>> {
     // TODO: Does Rust have some kind of built-in path abstraction or whatever, like Python's pathlib?
 
+    let tokenizer: TokenizerJson = {
+        let path = &format!("{model_dir}/tokenizer.json");
+        let file = File::open(path)?;
+        let reader = BufReader::new(file);
+        serde_json::from_reader(reader)?
+    };
+
+    let token_to_id = tokenizer.model.vocab;
+    let id_to_token: HashMap<usize, String> = token_to_id
+        .iter()
+        .map(|(id, token)| (*token, id.clone()))
+        .collect();
+
+    let ranks = {
+        let mut ranks = HashMap::new();
+        for (rank, line) in tokenizer.model.merges.into_iter().enumerate() {
+            let mut split = line.split(" ");
+            let token1 = split.next().unwrap().to_string();
+            let token2 = split.next().unwrap().to_string();
+            ranks.insert((token1, token2), rank);
+        }
+        ranks
+    };
+
+    // I realized the GPT-2 model also offers tokenizer.json.
+    //
+    // The structure of the json is the same. Possibly standarized by Hugging Face (Tokenizers)??
+    // - version
+    // - truncation
+    // - padding
+    // - added_tokens
+    // - normalizer
+    // - pre_tokenizer
+    // - post_processor
+    // - decoder
+    // - model
+    //
+    // I may be able to unify the model loading!
+
     let config: HashMap<String, Value> = {
-        let path = &format!("{}/config.json", model_dir);
+        let path = &format!("{model_dir}/config.json");
         let file = File::open(path)?;
         let reader = BufReader::new(file);
         serde_json::from_reader(reader)?
     };
 
     let tensors = {
-        let path = &format!("{}/model.safetensors", model_dir);
+        let path = &format!("{model_dir}/model.safetensors");
         load_safetensors_permuted(path)?
     };
 
@@ -81,6 +150,9 @@ fn read_model(model_dir: &str) -> Result<Model, Box<dyn Error>> {
     };
 
     let model = Model {
+        token_to_id,
+        id_to_token,
+        ranks,
         num_h,
         num_k,
         num_i,
