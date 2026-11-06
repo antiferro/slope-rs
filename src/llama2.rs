@@ -9,6 +9,8 @@ use tenferro_runtime::Tensor;
 
 use safetenferro::load_safetensors_permuted;
 
+use crate::util::byte_pair_encode;
+
 #[derive(Deserialize)]
 struct ModelTokenizerJson {
     r#type: Value, // First time I use a raw identifier in *real* code!
@@ -50,7 +52,7 @@ struct Layer {
 struct Model {
     token_to_id: HashMap<String, usize>,
     id_to_token: HashMap<usize, String>,
-    ranks: HashMap<(String, String), usize>,
+    ranks: HashMap<(String, String), u32>,
     num_h: usize,
     num_k: usize,
     num_i: usize,
@@ -84,7 +86,7 @@ fn read_model(model_dir: &str) -> Result<Model, Box<dyn Error>> {
             let mut split = line.split(" ");
             let token1 = split.next().unwrap().to_string();
             let token2 = split.next().unwrap().to_string();
-            ranks.insert((token1, token2), rank);
+            ranks.insert((token1, token2), rank as u32);
         }
         ranks
     };
@@ -166,8 +168,50 @@ fn read_model(model_dir: &str) -> Result<Model, Box<dyn Error>> {
     Ok(model)
 }
 
+fn tokenize(input: String, model: &Model) -> Vec<usize> {
+    if input.is_empty() {
+        return Vec::new();
+    }
+
+    // TODO: Make it correct! For example: input "a  b" -> wrong result.
+
+    let mut raw_tokens = Vec::new();
+    for word in input.split(' ').into_iter() {
+        let raw_token = &format!(" {word}");
+        let raw_token = raw_token.replace(" ", "\u{2581}");
+        raw_tokens.push(raw_token);
+    }
+
+    println!("{raw_tokens:?}");
+
+    byte_pair_encode(raw_tokens, model.token_to_id.clone(), model.ranks.clone())
+}
+
+struct Cache {
+    k: Tensor,
+    v: Tensor,
+}
+
 pub fn run_llama2(_temperature: f32, _top_p: f32, model_dir: &str) -> Result<(), Box<dyn Error>> {
-    let _model = read_model(model_dir)?;
+    let model = read_model(model_dir)?;
+
+    let prompt = String::from("Hello.");
+
+    let ids = tokenize(prompt, &model);
+
+    println!("{ids:?}");
+
+    let mut _id = 0usize;
+    let mut _buffer = Vec::<u8>::new();
+
+    let mut caches = Vec::new();
+    for _ in model.layers {
+        let cache = Cache {
+            k: Tensor::from_vec_col_major::<f32>(vec![model.num_i, model.num_k, 0], vec![])?,
+            v: Tensor::from_vec_col_major::<f32>(vec![model.num_i, model.num_k, 0], vec![])?,
+        };
+        caches.push(cache)
+    }
 
     Ok(())
 }

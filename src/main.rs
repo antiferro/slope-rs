@@ -230,9 +230,10 @@ fn main() -> Result<(), Box<dyn Error>> {
 }
 */
 
-use std::error::Error;
-
 pub mod llama2;
+pub mod util;
+
+use std::error::Error;
 
 use crate::llama2::run_llama2;
 
