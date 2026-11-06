@@ -4,11 +4,12 @@ use std::fs::File;
 use std::io::{BufReader, Write};
 use std::time::Instant;
 
+use antiferro_pretty::Pretty;
+use safetenferro::load_safetensors_permuted;
 use serde::Deserialize;
 use serde_json::Value;
-use tenferro_runtime::Tensor;
-
-use safetenferro::load_safetensors_permuted;
+use tenferro_cpu::CpuEngine;
+use tenferro_runtime::{Tensor, TensorSessionOpsExt};
 
 use crate::util::byte_pair_encode;
 
@@ -191,9 +192,37 @@ fn tokenize(input: String, model: &Model) -> Vec<usize> {
 fn transformer(
     _caches: &mut Vec<Cache>,
     _id: usize,
-    _pos: usize,
-    _model: &Model,
+    pos: usize,
+    model: &Model,
+    engine: &mut CpuEngine,
 ) -> Result<Tensor, Box<dyn Error>> {
+    println!();
+
+    let theta = {
+        let colmaj = (0..model.num_i)
+            .step_by(2)
+            .map(|i| -(i as f32) / (model.num_i as f32))
+            .collect();
+        Tensor::from_vec_col_major(vec![1], vec![model.rope_theta])?.pow(
+            &Tensor::from_vec_col_major(vec![model.num_i / 2], colmaj)?,
+            engine,
+        )?
+    }; // [num_i÷2]
+
+    let m_theta = theta.mul(
+        &Tensor::from_vec_col_major(vec![1], vec![pos as f32])?,
+        engine,
+    )?; // [num_i÷2]
+
+    let cos_vec = m_theta.cos(engine)?; // [num_i÷2]
+    let sin_vec = m_theta.sin(engine)?; // [num_i÷2]
+
+    let cos_vec = Tensor::concatenate(&[&cos_vec, &cos_vec], 0, engine)?; // [num_i÷2]
+    let sin_vec = Tensor::concatenate(&[&sin_vec, &sin_vec], 0, engine)?; // [num_i÷2]
+
+    cos_vec.print()?;
+    sin_vec.print()?;
+
     Ok(Tensor::from_vec_col_major(
         vec![32000],
         vec![0.0f32; 32000],
@@ -230,8 +259,10 @@ pub fn run_llama2(_temperature: f32, _top_p: f32, model_dir: &str) -> Result<(),
         caches.push(cache)
     }
 
+    let mut engine = CpuEngine::serial();
+
     let performance_timer = Instant::now();
-    for pos in 0..16 {
+    for pos in 0..2 {
         if pos < ids.len() {
             id = ids[pos];
             let decoded = &model.id_to_token[&id];
@@ -240,7 +271,7 @@ pub fn run_llama2(_temperature: f32, _top_p: f32, model_dir: &str) -> Result<(),
             num_prompted_tokens += 1;
         }
 
-        let logits = transformer(&mut caches, id, pos, &model)?;
+        let logits = transformer(&mut caches, id, pos, &model, &mut engine)?;
         num_processed_tokens += 1;
 
         if pos >= ids.len() - 1 {
