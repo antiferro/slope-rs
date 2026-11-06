@@ -9,7 +9,7 @@ use safetenferro::load_safetensors_permuted;
 use serde::Deserialize;
 use serde_json::Value;
 use tenferro_cpu::CpuEngine;
-use tenferro_runtime::{Tensor, TensorSessionOpsExt};
+use tenferro_runtime::{SliceConfig, Tensor, TensorSessionOpsExt};
 
 use crate::util::byte_pair_encode;
 
@@ -55,6 +55,7 @@ struct Model {
     token_to_id: HashMap<String, usize>,
     id_to_token: HashMap<usize, String>,
     ranks: HashMap<(String, String), u32>,
+    num_e: usize,
     num_h: usize,
     num_k: usize,
     num_i: usize,
@@ -157,6 +158,7 @@ fn read_model(model_dir: &str) -> Result<Model, Box<dyn Error>> {
         token_to_id,
         id_to_token,
         ranks,
+        num_e,
         num_h,
         num_k,
         num_i,
@@ -191,7 +193,7 @@ fn tokenize(input: String, model: &Model) -> Vec<usize> {
 
 fn transformer(
     _caches: &mut Vec<Cache>,
-    _id: usize,
+    id: usize,
     pos: usize,
     model: &Model,
     engine: &mut CpuEngine,
@@ -220,8 +222,18 @@ fn transformer(
     let cos_vec = Tensor::concatenate(&[&cos_vec, &cos_vec], 0, engine)?; // [num_i÷2]
     let sin_vec = Tensor::concatenate(&[&sin_vec, &sin_vec], 0, engine)?; // [num_i÷2]
 
-    cos_vec.print()?;
-    sin_vec.print()?;
+    let a = {
+        let config = SliceConfig {
+            starts: vec![0, id],
+            limits: vec![model.num_e, id + 1],
+            strides: vec![1, 1],
+        };
+        model.embed_tokens.slice(config, engine)?
+    }; // [num_e]
+
+    a.print()?;
+
+    panic!();
 
     Ok(Tensor::from_vec_col_major(
         vec![32000],
