@@ -1,7 +1,8 @@
 use std::collections::HashMap;
 use std::error::Error;
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Write};
+use std::time::Instant;
 
 use serde::Deserialize;
 use serde_json::Value;
@@ -187,6 +188,18 @@ fn tokenize(input: String, model: &Model) -> Vec<usize> {
     byte_pair_encode(raw_tokens, model.token_to_id.clone(), model.ranks.clone())
 }
 
+fn transformer(
+    _caches: &mut Vec<Cache>,
+    _id: usize,
+    _pos: usize,
+    _model: &Model,
+) -> Result<Tensor, Box<dyn Error>> {
+    Ok(Tensor::from_vec_col_major(
+        vec![32000],
+        vec![0.0f32; 32000],
+    )?)
+}
+
 struct Cache {
     k: Tensor,
     v: Tensor,
@@ -201,17 +214,80 @@ pub fn run_llama2(_temperature: f32, _top_p: f32, model_dir: &str) -> Result<(),
 
     println!("{ids:?}");
 
-    let mut _id = 0usize;
-    let mut _buffer = Vec::<u8>::new();
+    let mut num_prompted_tokens = 0usize;
+    let mut num_processed_tokens = 0usize;
+    let mut num_generated_tokens = 0usize;
+
+    let mut id = 0usize;
+    let mut buffer = Vec::<u8>::new();
 
     let mut caches = Vec::new();
-    for _ in model.layers {
+    for _ in &model.layers {
         let cache = Cache {
             k: Tensor::from_vec_col_major::<f32>(vec![model.num_i, model.num_k, 0], vec![])?,
             v: Tensor::from_vec_col_major::<f32>(vec![model.num_i, model.num_k, 0], vec![])?,
         };
         caches.push(cache)
     }
+
+    let performance_timer = Instant::now();
+    for pos in 0..16 {
+        if pos < ids.len() {
+            id = ids[pos];
+            let decoded = &model.id_to_token[&id];
+            print!("\x1b[1;90m{decoded}\x1b[22;39m");
+            std::io::stdout().flush()?;
+            num_prompted_tokens += 1;
+        }
+
+        let logits = transformer(&mut caches, id, pos, &model)?;
+        num_processed_tokens += 1;
+
+        if pos >= ids.len() - 1 {
+            id = logits
+                .as_slice::<f32>()?
+                .iter()
+                .enumerate()
+                .max_by(|(_, prob0), (_, prob1)| prob0.total_cmp(prob1))
+                .map(|(id, _)| id)
+                .unwrap();
+
+            let decoded = &model.id_to_token[&id];
+            print!("\x1b[1m{decoded}\x1b[22m");
+            std::io::stdout().flush()?;
+            num_generated_tokens += 1;
+        }
+    }
+    println!();
+    let performance_time = performance_timer.elapsed().as_secs_f64();
+
+    println!("\x1b[90mTook {performance_time:.3} s\x1b[39m");
+    println!(
+        "\x1b[90m{num_prompted_tokens} {} prompted\x1b[39m",
+        if num_prompted_tokens == 1 {
+            "token"
+        } else {
+            "tokens"
+        }
+    );
+    println!(
+        "\x1b[90m{num_processed_tokens} {} processed by the transformer \
+        ({:.3} tok/s)\x1b[39m",
+        if num_processed_tokens == 1 {
+            "token"
+        } else {
+            "tokens"
+        },
+        (num_processed_tokens as f64) / performance_time
+    );
+    println!(
+        "\x1b[90m{num_generated_tokens} {} generated\x1b[39m",
+        if num_generated_tokens == 1 {
+            "token"
+        } else {
+            "tokens"
+        }
+    );
 
     Ok(())
 }
