@@ -10,6 +10,7 @@ use safetenferro::load_safetensors_permuted;
 use serde::Deserialize;
 use serde_json::Value;
 use tenferro_cpu::CpuEngine;
+use tenferro_einsum::TensorEinsumExt;
 use tenferro_runtime::{SliceConfig, Tensor, TensorSessionOpsExt};
 
 use crate::util::byte_pair_encode;
@@ -221,8 +222,11 @@ fn transformer(
     let cos_vec = m_theta.cos(engine)?; // [num_i÷2]
     let sin_vec = m_theta.sin(engine)?; // [num_i÷2]
 
-    let cos_vec = Tensor::concatenate(&[&cos_vec, &cos_vec], 0, engine)?; // [num_i÷2]
-    let sin_vec = Tensor::concatenate(&[&sin_vec, &sin_vec], 0, engine)?; // [num_i÷2]
+    let cos_vec = Tensor::concatenate(&[&cos_vec, &cos_vec], 0, engine)?; // [num_i]
+    let sin_vec = Tensor::concatenate(&[&sin_vec, &sin_vec], 0, engine)?; // [num_i]
+
+    let cos_vec = cos_vec.reshape(&[model.num_i, 1], engine)?; // [num_i, 1]
+    let sin_vec = sin_vec.reshape(&[model.num_i, 1], engine)?; // [num_i, 1]
 
     let a = {
         let config = SliceConfig {
@@ -231,7 +235,8 @@ fn transformer(
             strides: vec![1, 1],
         };
         model.embed_tokens.slice(config, engine)?
-    }; // [num_e]
+    }; // [num_e, 1]
+    let a = a.reshape(&[model.num_e], engine)?; // [num_e]
 
     let layer = &model.layers[0];
     let cache = &caches[0];
@@ -242,11 +247,62 @@ fn transformer(
         None,
         model.rms_norm_eps,
         engine,
-    )?;
+    )?; // [num_e]
 
-    b.print()?;
+    let q = [&b, &layer.q_proj].einsum("e,eE->E", engine)?; // [num_e]
+    let k = [&b, &layer.k_proj].einsum("e,ej->j", engine)?; // [num_j]
+    let v = [&b, &layer.v_proj].einsum("e,ej->j", engine)?; // [num_j]
 
-    panic!();
+    let q = q.reshape(&[model.num_i, model.num_h], engine)?; // [num_i, num_h]
+    let k = k.reshape(&[model.num_i, model.num_k], engine)?; // [num_i, num_k]
+    let v = v.reshape(&[model.num_i, model.num_k], engine)?; // [num_i, num_k]
+
+    let q_half_1 = {
+        let config = SliceConfig {
+            starts: vec![0, 0],
+            limits: vec![model.num_i / 2, model.num_h],
+            strides: vec![1, 1],
+        };
+        q.slice(config, engine)?
+    }; // [num_i÷2, num_h]
+    let k_half_1 = {
+        let config = SliceConfig {
+            starts: vec![0, 0],
+            limits: vec![model.num_i / 2, model.num_k],
+            strides: vec![1, 1],
+        };
+        k.slice(config, engine)?
+    }; // [num_i÷2, num_k]
+
+    let q_half_2 = {
+        let config = SliceConfig {
+            starts: vec![model.num_i / 2, 0],
+            limits: vec![model.num_i, model.num_h],
+            strides: vec![1, 1],
+        };
+        q.slice(config, engine)?
+    }; // [num_i÷2, num_h]
+    let k_half_2 = {
+        let config = SliceConfig {
+            starts: vec![model.num_i / 2, 0],
+            limits: vec![model.num_i, model.num_k],
+            strides: vec![1, 1],
+        };
+        k.slice(config, engine)?
+    }; // [num_i÷2, num_k]
+
+    let q_rotated = Tensor::concatenate(&[&q_half_2.neg(engine)?, &q_half_1], 0, engine)?; // [num_i, num_h]
+    let k_rotated = Tensor::concatenate(&[&k_half_2.neg(engine)?, &k_half_1], 0, engine)?; // [num_i, num_k]
+
+    let q = q
+        .mul(&cos_vec, engine)?
+        .add(&q_rotated.mul(&sin_vec, engine)?, engine)?;
+    let k = k
+        .mul(&cos_vec, engine)?
+        .add(&k_rotated.mul(&sin_vec, engine)?, engine)?;
+
+    q.print()?;
+    k.print()?;
 
     Ok(Tensor::from_vec_col_major(
         vec![32000],
