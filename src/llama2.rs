@@ -236,7 +236,7 @@ fn transformer(
         };
         model.embed_tokens.slice(config, engine)?
     }; // [num_e, 1]
-    let a = a.reshape(&[model.num_e], engine)?; // [num_e]
+    let mut a = a.reshape(&[model.num_e], engine)?; // [num_e]
 
     let layer = &model.layers[0];
     let cache = &caches[0];
@@ -321,10 +321,17 @@ fn transformer(
     let k = k.reshape(&[model.num_i, num_p, model.num_h], engine)?; // [num_i, num_p, num_h]
     let v = v.reshape(&[model.num_i, num_p, model.num_h], engine)?; // [num_i, num_p, num_h]
 
-    // k [num_i, num_p, num_h]
+    let b = [&k, &q].einsum("iph,ih->ph", engine)?; // [num_p, num_h]
+    let b = b.scale_real(1.0 / (model.num_i as f64).sqrt(), engine)?; // [num_p, num_h]
+    let b = b.softmax(0, engine)?; // [num_p, num_h]
+    let b = [&v, &b].einsum("iph,ph->ih", engine)?; // [num_i, num_h]
+    let b = b.reshape(&[model.num_e], engine)?; // [num_e]
 
-    k.print()?;
-    v.print()?;
+    let b = [&b, &layer.o_proj].einsum("e,eE->E", engine)?; // [num_e]
+
+    a = a.add(&b, engine)?; // [num_e]
+
+    a.print()?;
 
     panic!();
 
