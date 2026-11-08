@@ -2,6 +2,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fs::File;
 use std::io::{BufReader, Write};
+use std::iter::zip;
 use std::time::Instant;
 
 use antiferro_pretty::Pretty;
@@ -59,7 +60,7 @@ struct Model {
     num_h: usize,
     num_k: usize,
     num_i: usize,
-    rms_norm_eps: f32,
+    rms_norm_eps: f64,
     rope_theta: f32,
     embed_tokens: Tensor,
     norm: Tensor,
@@ -131,23 +132,24 @@ fn read_model(model_dir: &str) -> Result<Model, Box<dyn Error>> {
         let num_hidden_layers = config["num_hidden_layers"].as_u64().unwrap() as usize;
         for i in 0..num_hidden_layers {
             let layer = Layer {
-                down_proj: tensors[&format!("model.layers.{i}.input_layernorm.weight")]
+                input_layernorm: tensors[&format!("model.layers.{i}.input_layernorm.weight")]
                     .duplicate()?,
-                input_layernorm: tensors[&format!("model.layers.{i}.self_attn.q_proj.weight")]
+                q_proj: tensors[&format!("model.layers.{i}.self_attn.q_proj.weight")]
                     .duplicate()?,
-                q_proj: tensors[&format!("model.layers.{i}.self_attn.k_proj.weight")]
+                k_proj: tensors[&format!("model.layers.{i}.self_attn.k_proj.weight")]
                     .duplicate()?,
-                k_proj: tensors[&format!("model.layers.{i}.self_attn.v_proj.weight")]
+                v_proj: tensors[&format!("model.layers.{i}.self_attn.v_proj.weight")]
                     .duplicate()?,
-                v_proj: tensors[&format!("model.layers.{i}.self_attn.o_proj.weight")]
-                    .duplicate()?,
-                o_proj: tensors[&format!("model.layers.{i}.post_attention_layernorm.weight")]
+                o_proj: tensors[&format!("model.layers.{i}.self_attn.o_proj.weight")]
                     .duplicate()?,
                 post_attention_layernorm: tensors
-                    [&format!("model.layers.{i}.mlp.gate_proj.weight")]
+                    [&format!("model.layers.{i}.post_attention_layernorm.weight")]
                     .duplicate()?,
-                gate_proj: tensors[&format!("model.layers.{i}.mlp.up_proj.weight")].duplicate()?,
-                up_proj: tensors[&format!("model.layers.{i}.mlp.down_proj.weight")].duplicate()?,
+                gate_proj: tensors[&format!("model.layers.{i}.mlp.gate_proj.weight")]
+                    .duplicate()?,
+                up_proj: tensors[&format!("model.layers.{i}.mlp.up_proj.weight")].duplicate()?,
+                down_proj: tensors[&format!("model.layers.{i}.mlp.down_proj.weight")]
+                    .duplicate()?,
             };
             layers.push(layer);
         }
@@ -162,7 +164,7 @@ fn read_model(model_dir: &str) -> Result<Model, Box<dyn Error>> {
         num_h,
         num_k,
         num_i,
-        rms_norm_eps: config["rms_norm_eps"].as_f64().unwrap() as f32,
+        rms_norm_eps: config["rms_norm_eps"].as_f64().unwrap(),
         rope_theta: config["rope_theta"].as_f64().unwrap() as f32,
         embed_tokens: tensors["model.embed_tokens.weight"].duplicate()?,
         norm: tensors["model.norm.weight"].duplicate()?,
@@ -192,7 +194,7 @@ fn tokenize(input: String, model: &Model) -> Vec<usize> {
 }
 
 fn transformer(
-    _caches: &mut Vec<Cache>,
+    caches: &mut Vec<Cache>,
     id: usize,
     pos: usize,
     model: &Model,
@@ -231,7 +233,18 @@ fn transformer(
         model.embed_tokens.slice(config, engine)?
     }; // [num_e]
 
-    a.print()?;
+    let layer = &model.layers[0];
+    let cache = &caches[0];
+
+    let b = a.rms_norm(
+        0,
+        Some(&layer.input_layernorm),
+        None,
+        model.rms_norm_eps,
+        engine,
+    )?;
+
+    b.print()?;
 
     panic!();
 
