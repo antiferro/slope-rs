@@ -296,13 +296,37 @@ fn transformer(
 
     let q = q
         .mul(&cos_vec, engine)?
-        .add(&q_rotated.mul(&sin_vec, engine)?, engine)?;
+        .add(&q_rotated.mul(&sin_vec, engine)?, engine)?; // [num_i, num_h]
     let k = k
         .mul(&cos_vec, engine)?
-        .add(&k_rotated.mul(&sin_vec, engine)?, engine)?;
+        .add(&k_rotated.mul(&sin_vec, engine)?, engine)?; // [num_i, num_k]
 
-    q.print()?;
+    let num_p = pos + 1;
+
+    // Replace this code with cache update!
+    let k = k.reshape(&[model.num_i, num_p, model.num_k], engine)?; // [num_i, num_p, num_k]
+    let v = v.reshape(&[model.num_i, num_p, model.num_k], engine)?; // [num_i, num_p, num_k]
+
+    let k = k.broadcast_in_dim(
+        &[model.num_i, num_p, model.num_h / model.num_k, model.num_k],
+        &[0, 1, 3],
+        engine,
+    )?; // [num_i, num_p, num_h÷num_k, num_k]
+    let v = v.broadcast_in_dim(
+        &[model.num_i, num_p, model.num_h / model.num_k, model.num_k],
+        &[0, 1, 3],
+        engine,
+    )?; // [num_i, num_p, num_h÷num_k, num_k]
+
+    let k = k.reshape(&[model.num_i, num_p, model.num_h], engine)?; // [num_i, num_p, num_h]
+    let v = v.reshape(&[model.num_i, num_p, model.num_h], engine)?; // [num_i, num_p, num_h]
+
+    // k [num_i, num_p, num_h]
+
     k.print()?;
+    v.print()?;
+
+    panic!();
 
     Ok(Tensor::from_vec_col_major(
         vec![32000],
