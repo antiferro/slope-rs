@@ -238,7 +238,7 @@ fn transformer(
     }; // [num_e, 1]
     let mut a = a.reshape(&[model.num_e], engine)?; // [num_e]
 
-    for (layer, cache) in zip(&model.layers, caches) {
+    for (i, (layer, cache)) in zip(&model.layers, caches).enumerate() {
         let b = a.rms_norm(
             0,
             Some(&layer.input_layernorm),
@@ -301,16 +301,24 @@ fn transformer(
 
         let num_p = pos + 1;
 
-        // Replace this code with cache update!
-        let k = k.reshape(&[model.num_i, num_p, model.num_k], engine)?; // [num_i, num_p, num_k]
-        let v = v.reshape(&[model.num_i, num_p, model.num_k], engine)?; // [num_i, num_p, num_k]
+        let k = k.reshape(&[model.num_i, 1, model.num_k], engine)?; // [num_i, 1, num_k]
+        let v = v.reshape(&[model.num_i, 1, model.num_k], engine)?; // [num_i, 1, num_k]
 
-        let k = k.broadcast_in_dim(
+        cache.k = Tensor::concatenate(&[&cache.k, &k], 1, engine)?; // [num_i, num_p, num_k]
+        cache.v = Tensor::concatenate(&[&cache.v, &v], 1, engine)?; // [num_i, num_p, num_k]
+
+        /*
+        if pos == 1 && i == 0 {
+            cache.k.print()?;
+        }
+        */
+
+        let k = cache.k.broadcast_in_dim(
             &[model.num_i, num_p, model.num_h / model.num_k, model.num_k],
             &[0, 1, 3],
             engine,
         )?; // [num_i, num_p, num_h÷num_k, num_k]
-        let v = v.broadcast_in_dim(
+        let v = cache.v.broadcast_in_dim(
             &[model.num_i, num_p, model.num_h / model.num_k, model.num_k],
             &[0, 1, 3],
             engine,
@@ -349,8 +357,6 @@ fn transformer(
 
     let a = [&a, &model.lm_head].einsum("e,ev->v", engine)?; // [num_v]
 
-    a.print()?;
-
     Ok(a)
 }
 
@@ -378,8 +384,8 @@ pub fn run_llama2(_temperature: f32, _top_p: f32, model_dir: &str) -> Result<(),
     let mut caches = Vec::new();
     for _ in &model.layers {
         let cache = Cache {
-            k: Tensor::from_vec_col_major::<f32>(vec![model.num_i, model.num_k, 0], vec![])?,
-            v: Tensor::from_vec_col_major::<f32>(vec![model.num_i, model.num_k, 0], vec![])?,
+            k: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_k], vec![])?,
+            v: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_k], vec![])?,
         };
         caches.push(cache)
     }
@@ -387,7 +393,7 @@ pub fn run_llama2(_temperature: f32, _top_p: f32, model_dir: &str) -> Result<(),
     let mut engine = CpuEngine::serial();
 
     let performance_timer = Instant::now();
-    for pos in 0..2 {
+    for pos in 0..16 {
         if pos < ids.len() {
             id = ids[pos];
             let decoded = &model.id_to_token[&id];
