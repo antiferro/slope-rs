@@ -331,8 +331,22 @@ fn transformer(
 
     a = a.add(&b, engine)?; // [num_e]
 
-    a.print()?;
+    let b = a.rms_norm(
+        0,
+        Some(&layer.post_attention_layernorm),
+        None,
+        model.rms_norm_eps,
+        engine,
+    )?; // [num_e]
 
+    let gate = [&b, &layer.gate_proj].einsum("e,ef->f", engine)?; // [num_f]
+    let up = [&b, &layer.up_proj].einsum("e,ef->f", engine)?; // [num_f]
+    let b = gate.silu(engine)?.mul(&up, engine)?; // [num_f]
+    let b = [&b, &layer.down_proj].einsum("f,fe->e", engine)?; // [num_e]
+
+    a = a.add(&b, engine)?; // [num_e]
+
+    a.print()?;
     panic!();
 
     Ok(Tensor::from_vec_col_major(
