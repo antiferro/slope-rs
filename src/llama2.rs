@@ -390,6 +390,12 @@ pub fn run_llama2(_temperature: f32, _top_p: f32, model_dir: &str) -> Result<(),
         caches.push(cache)
     }
 
+    print!("> ");
+    std::io::stdout().flush()?;
+    let mut prompt = String::new();
+    std::io::stdin().read_line(&mut prompt)?;
+    println!("{prompt:?}");
+
     let mut engine = CpuEngine::serial();
 
     let performance_timer = Instant::now();
