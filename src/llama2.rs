@@ -184,6 +184,26 @@ fn tokenize(input: String, model: &Model) -> Vec<usize> {
 
     let mut raw_tokens = Vec::new();
     for word in input.split(' ').into_iter() {
+        // let raw_token = &format!(" {word}");
+        let raw_token = word;
+        let raw_token = raw_token.replace(" ", "\u{2581}");
+        raw_tokens.push(raw_token);
+    }
+
+    println!("{raw_tokens:?}");
+
+    byte_pair_encode(raw_tokens, model.token_to_id.clone(), model.ranks.clone())
+}
+
+fn tokenize_first(input: String, model: &Model) -> Vec<usize> {
+    if input.is_empty() {
+        return Vec::new();
+    }
+
+    // TODO: Make it correct! For example: input "a  b" -> wrong result.
+
+    let mut raw_tokens = Vec::new();
+    for word in input.split(' ').into_iter() {
         let raw_token = &format!(" {word}");
         let raw_token = raw_token.replace(" ", "\u{2581}");
         raw_tokens.push(raw_token);
@@ -201,8 +221,6 @@ fn transformer(
     model: &Model,
     engine: &mut CpuEngine,
 ) -> Result<Tensor, Box<dyn Error>> {
-    println!();
-
     let theta = {
         let colmaj = (0..model.num_i)
             .step_by(2)
@@ -368,16 +386,6 @@ struct Cache {
 pub fn run_llama2(_temperature: f32, _top_p: f32, model_dir: &str) -> Result<(), Box<dyn Error>> {
     let model = read_model(model_dir)?;
 
-    let prompt = String::from("Hello.");
-
-    let ids = tokenize(prompt, &model);
-
-    println!("{ids:?}");
-
-    let mut num_prompted_tokens = 0usize;
-    let mut num_processed_tokens = 0usize;
-    let mut num_generated_tokens = 0usize;
-
     let mut id = 0usize;
     let mut buffer = Vec::<u8>::new();
 
@@ -390,28 +398,65 @@ pub fn run_llama2(_temperature: f32, _top_p: f32, model_dir: &str) -> Result<(),
         caches.push(cache)
     }
 
-    print!("> ");
-    std::io::stdout().flush()?;
-    let mut prompt = String::new();
-    std::io::stdin().read_line(&mut prompt)?;
-    println!("{prompt:?}");
-
     let mut engine = CpuEngine::serial();
 
-    let performance_timer = Instant::now();
-    for pos in 0..16 {
-        if pos < ids.len() {
-            id = ids[pos];
+    let mut pos = 0usize;
+    let mut first = true;
+    loop {
+        print!("> ");
+        std::io::stdout().flush()?;
+        let mut prompt = String::new();
+        std::io::stdin().read_line(&mut prompt)?;
+        prompt.pop(); // Remove new line at the end of the string.
+        println!("{prompt:?}");
+
+        let eos_id = 2usize;
+        let newline_id = 13usize;
+
+        let mut ids = Vec::<usize>::new();
+        if first {
+            ids.extend_from_slice(&tokenize_first(String::from("<|user|>"), &model)[..]);
+        } else {
+            ids.extend_from_slice(&tokenize(String::from("<|user|>"), &model)[..]);
+        }
+        ids.push(newline_id);
+        ids.extend_from_slice(&tokenize(format!("{prompt}"), &model)[..]);
+        ids.push(eos_id);
+        ids.push(newline_id);
+        ids.extend_from_slice(&tokenize(String::from("<|assistant|>"), &model)[..]);
+        ids.push(newline_id);
+
+        let performance_timer = Instant::now();
+        let mut num_processed_tokens = 0usize;
+
+        let mut logits = Tensor::from_vec_col_major(vec![], vec![0])?; // Dummy
+
+        for id in ids {
             let decoded = &model.id_to_token[&id];
-            print!("\x1b[1;90m{decoded}\x1b[22;39m");
+            print!("\x1b[1;35m{decoded}\x1b[22;39m");
             std::io::stdout().flush()?;
-            num_prompted_tokens += 1;
+            logits = transformer(&mut caches, id, pos, &model, &mut engine)?;
+            pos += 1;
+            num_processed_tokens += 1;
         }
 
-        let logits = transformer(&mut caches, id, pos, &model, &mut engine)?;
-        num_processed_tokens += 1;
+        id = logits
+            .as_slice::<f32>()?
+            .iter()
+            .enumerate()
+            .max_by(|(_, prob0), (_, prob1)| prob0.total_cmp(prob1))
+            .map(|(id, _)| id)
+            .unwrap();
 
-        if pos >= ids.len() - 1 {
+        while id != eos_id {
+            let decoded = &model.id_to_token[&id];
+            print!("\x1b[1;32m{decoded}\x1b[22;39m");
+            std::io::stdout().flush()?;
+
+            logits = transformer(&mut caches, id, pos, &model, &mut engine)?;
+            pos += 1;
+            num_processed_tokens += 1;
+
             id = logits
                 .as_slice::<f32>()?
                 .iter()
@@ -419,43 +464,26 @@ pub fn run_llama2(_temperature: f32, _top_p: f32, model_dir: &str) -> Result<(),
                 .max_by(|(_, prob0), (_, prob1)| prob0.total_cmp(prob1))
                 .map(|(id, _)| id)
                 .unwrap();
-
-            let decoded = &model.id_to_token[&id];
-            print!("\x1b[1m{decoded}\x1b[22m");
-            std::io::stdout().flush()?;
-            num_generated_tokens += 1;
         }
+        println!();
+
+        logits = transformer(&mut caches, newline_id, pos, &model, &mut engine)?;
+        pos += 1;
+        num_processed_tokens += 1;
+
+        let performance_time = performance_timer.elapsed().as_secs_f64();
+
+        println!(
+            "\x1b[90m{num_processed_tokens} {} processed by the transformer \
+            ({:.3} tok/s)\x1b[39m",
+            if num_processed_tokens == 1 {
+                "token"
+            } else {
+                "tokens"
+            },
+            (num_processed_tokens as f64) / performance_time
+        );
     }
-    println!();
-    let performance_time = performance_timer.elapsed().as_secs_f64();
-
-    println!("\x1b[90mTook {performance_time:.3} s\x1b[39m");
-    println!(
-        "\x1b[90m{num_prompted_tokens} {} prompted\x1b[39m",
-        if num_prompted_tokens == 1 {
-            "token"
-        } else {
-            "tokens"
-        }
-    );
-    println!(
-        "\x1b[90m{num_processed_tokens} {} processed by the transformer \
-        ({:.3} tok/s)\x1b[39m",
-        if num_processed_tokens == 1 {
-            "token"
-        } else {
-            "tokens"
-        },
-        (num_processed_tokens as f64) / performance_time
-    );
-    println!(
-        "\x1b[90m{num_generated_tokens} {} generated\x1b[39m",
-        if num_generated_tokens == 1 {
-            "token"
-        } else {
-            "tokens"
-        }
-    );
 
     Ok(())
 }
