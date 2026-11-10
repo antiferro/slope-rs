@@ -18,7 +18,7 @@ use std::collections::HashMap;
 use std::error::Error;
 
 use serde_json::Value;
-use tenferro_cpu::CpuBackend;
+use tenferro_cpu::CpuEngine;
 use tenferro_runtime::{TypedTensor, TypedTensorSessionOpsExt};
 
 pub struct Layer {
@@ -114,7 +114,7 @@ pub fn get_model(
     //               ┃ h │ i ┃
     //               ┗━━━┷━━━┛
     // Therefore, I apply `reshape` to 1D tensors and `transpose` to 2D tensors here.
-    let mut backend = CpuBackend::new();
+    let mut backend = CpuEngine::serial();
     let id_embd_vecs = {
         let mut embd_vecs = Vec::with_capacity(vocab_size);
         for row in 0..vocab_size {

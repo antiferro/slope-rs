@@ -5,18 +5,14 @@
 // softmax
 // rns_norm
 
-use tenferro_runtime::{BackendSession, DType, Tensor, TensorSessionOpsExt};
+use tenferro_runtime::{DType, Engine, Tensor, TensorSessionOpsExt};
 use tenferro_tensor::Result;
 
 pub trait NnSessionOpsExt: Sized {
-    fn silu_f32(&self, session: &mut dyn BackendSession) -> Result<Self>;
-    fn softmax_f32(&self, session: &mut dyn BackendSession) -> Result<Self>;
-    fn rns_norm_f32(
-        &self,
-        weight: &Self,
-        epsilon: &Self,
-        session: &mut dyn BackendSession,
-    ) -> Result<Self>;
+    fn silu_f32(&self, session: &mut dyn Engine) -> Result<Self>;
+    fn softmax_f32(&self, session: &mut dyn Engine) -> Result<Self>;
+    fn rns_norm_f32(&self, weight: &Self, epsilon: &Self, session: &mut dyn Engine)
+    -> Result<Self>;
 }
 
 impl NnSessionOpsExt for Tensor {
@@ -27,7 +23,7 @@ impl NnSessionOpsExt for Tensor {
     /// ```
     ///
     /// Apply SiLU for each element.
-    fn silu_f32(&self, session: &mut dyn BackendSession) -> Result<Self> {
+    fn silu_f32(&self, session: &mut dyn Engine) -> Result<Self> {
         assert_eq!(self.dtype(), DType::F32);
 
         let tensor = self.div(
@@ -56,7 +52,7 @@ impl NnSessionOpsExt for Tensor {
     /// ```
     ///
     /// Apply softmax along the dimension `a`.
-    fn softmax_f32(&self, session: &mut dyn BackendSession) -> Result<Self> {
+    fn softmax_f32(&self, session: &mut dyn Engine) -> Result<Self> {
         assert_eq!(self.dtype(), DType::F32);
         assert_eq!(self.shape().len(), 2);
         let num_a = self.shape()[0];
@@ -73,7 +69,7 @@ impl NnSessionOpsExt for Tensor {
         let factor = self.sub(&maximum, session)?.exp(session)?;
         let tensor = factor.div(
             &factor
-                .reduce_sum(&[0], session)?
+                .reduce_sum(Some(&[0]), session)?
                 .reshape(&[1, num_b], session)?,
             session,
         )?;
@@ -100,7 +96,7 @@ impl NnSessionOpsExt for Tensor {
         &self,
         weight: &Self,
         epsilon: &Self,
-        session: &mut dyn BackendSession,
+        session: &mut dyn Engine,
     ) -> Result<Self> {
         assert_eq!(self.dtype(), DType::F32);
         assert_eq!(self.shape().len(), 2);
@@ -108,16 +104,16 @@ impl NnSessionOpsExt for Tensor {
         let num_b = self.shape()[1];
 
         let ms = self
-            .mul(&self, session)?
-            .reduce_sum(&[0], session)?
+            .mul(self, session)?
+            .reduce_sum(Some(&[0]), session)?
             .reshape(&[1, num_b], session)?
             .div(
                 &Tensor::from_vec_col_major(vec![], vec![num_a as f32])?,
                 session,
             )?;
         let tensor = weight
-            .mul(&self, session)?
-            .div(&ms.add(&epsilon, session)?.sqrt(session)?, session)?;
+            .mul(self, session)?
+            .div(&ms.add(epsilon, session)?.sqrt(session)?, session)?;
 
         Ok(tensor)
     }

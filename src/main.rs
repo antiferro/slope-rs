@@ -14,7 +14,6 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-/*
 use std::collections::HashMap;
 use std::error::Error;
 use std::fs::File;
@@ -22,7 +21,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::time::Instant;
 
 use serde_json::Value;
-use tenferro_cpu::CpuBackend;
+use tenferro_cpu::CpuEngine;
 use tenferro_runtime::{TypedTensor, TypedTensorSessionOpsExt};
 
 pub mod loader;
@@ -125,7 +124,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut utf8_buffer: Vec<u8> = Vec::new();
     let mut k_colmaj_caches = vec![Vec::<f32>::new(); model.n_layer];
     let mut v_colmaj_caches = vec![Vec::<f32>::new(); model.n_layer];
-    let mut backend = CpuBackend::new();
+    let mut backend = CpuEngine::serial();
 
     let performance_timer = Instant::now();
     for pos in 0..model.n_ctx {
@@ -174,7 +173,7 @@ fn main() -> Result<(), Box<dyn Error>> {
                 let numerator = x.sub(&maximum, &mut backend)?.exp(&mut backend)?;
 
                 // denominator = sum(exp.((logits ./ temperature) .- maximum(logits ./ temperature)))
-                let denominator = numerator.reduce_sum(&[0], &mut backend)?;
+                let denominator = numerator.reduce_sum(Some(&[0]), &mut backend)?;
 
                 // numerator ./ denominator
                 let x = numerator.div(&denominator, &mut backend)?;
@@ -228,8 +227,8 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     Ok(())
 }
-*/
 
+/*
 pub mod llama2;
 pub mod util;
 
@@ -283,3 +282,4 @@ fn main() -> Result<(), Box<dyn Error>> {
 
     Ok(())
 }
+*/
