@@ -316,33 +316,37 @@ fn feed_forward(
 }
 */
 
+pub struct Cache {
+    pub k: Tensor,
+    pub v: Tensor,
+}
+
 // The transformer of the GPT-2 architecture.
 pub fn transformer(
     id: usize,
     pos: usize,
     model: &Model,
-    k_colmaj_caches: &mut [Vec<f32>],
-    v_colmaj_caches: &mut [Vec<f32>],
+    caches: &mut [Cache],
     engine: &mut CpuEngine,
 ) -> Result<(), Box<dyn Error>> {
-    let token_embedding = {
-        let config = SliceConfig {
+    let token_embedding = model.wte.slice(
+        SliceConfig {
             starts: vec![0, id],
             limits: vec![model.num_e, id + 1],
             strides: vec![1, 1],
-        };
-        model.wte.slice(config, engine)?
-    }; // [num_e, 1]
+        },
+        engine,
+    )?; // [num_e, 1]
     let mut token_embedding = token_embedding.reshape(&[model.num_e], engine)?; // [num_e]
 
-    let position_embedding = {
-        let config = SliceConfig {
+    let position_embedding = model.wpe.slice(
+        SliceConfig {
             starts: vec![0, pos],
             limits: vec![model.num_e, pos + 1],
             strides: vec![1, 1],
-        };
-        model.wpe.slice(config, engine)?
-    }; // [num_e, 1]
+        },
+        engine,
+    )?; // [num_e, 1]
     let mut position_embedding = position_embedding.reshape(&[model.num_e], engine)?; // [num_e]
 
     let mut a = token_embedding.add(&position_embedding, engine)?; // [num_e]
@@ -373,6 +377,7 @@ pub fn transformer(
     */
     // }
     let layer = &model.layers[0];
+    let cache = &mut caches[0];
 
     // Layernorm is tenferro's builtin now.
     let b = a.layer_norm(
@@ -402,38 +407,41 @@ pub fn transformer(
     let b = b.add(&layer.attn_c_attn_bias, engine)?; // [num_q]
     let b = b.reshape(&[model.num_i, model.num_h, 3], engine)?; // [num_i, num_h, 3]
 
-    let q = {
-        let config = SliceConfig {
+    let q = b.slice(
+        SliceConfig {
             starts: vec![0, 0, 0],
             limits: vec![model.num_i, model.num_h, 1],
             strides: vec![1, 1, 1],
-        };
-        b.slice(config, engine)?
-    }; // [num_i, num_h, 1]
-    let k = {
-        let config = SliceConfig {
+        },
+        engine,
+    )?; // [num_i, num_h, 1]
+    let k = b.slice(
+        SliceConfig {
             starts: vec![0, 0, 1],
             limits: vec![model.num_i, model.num_h, 2],
             strides: vec![1, 1, 1],
-        };
-        b.slice(config, engine)?
-    }; // [num_i, num_h, 1]
-    let v = {
-        let config = SliceConfig {
+        },
+        engine,
+    )?; // [num_i, num_h, 1]
+    let v = b.slice(
+        SliceConfig {
             starts: vec![0, 0, 2],
             limits: vec![model.num_i, model.num_h, 3],
             strides: vec![1, 1, 1],
-        };
-        b.slice(config, engine)?
-    }; // [num_i, num_h, 1]
+        },
+        engine,
+    )?; // [num_i, num_h, 1]
 
     let q = q.reshape(&[model.num_i, model.num_h], engine)?; // [num_i, num_h]
-    let k = k.reshape(&[model.num_i, model.num_h], engine)?; // [num_i, num_h]
-    let v = v.reshape(&[model.num_i, model.num_h], engine)?; // [num_i, num_h]
+    let k = k.reshape(&[model.num_i, 1, model.num_h], engine)?; // [num_i, 1, num_h]
+    let v = v.reshape(&[model.num_i, 1, model.num_h], engine)?; // [num_i, 1, num_h]
+
+    cache.k = Tensor::concatenate(&[&cache.k, &k], 1, engine)?; // [num_i, num_p, num_h]
+    cache.v = Tensor::concatenate(&[&cache.v, &v], 1, engine)?; // [num_i, num_p, num_h]
 
     q.print()?;
-    k.print()?;
-    v.print()?;
+    cache.k.print()?;
+    cache.v.print()?;
     panic!("panic!");
 
     /*

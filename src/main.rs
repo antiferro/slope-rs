@@ -22,12 +22,14 @@ use std::time::Instant;
 
 use serde_json::Value;
 use tenferro_cpu::CpuEngine;
-use tenferro_runtime::{TypedTensor, TypedTensorSessionOpsExt};
+use tenferro_runtime::{Tensor, TypedTensor};
 
 pub mod model;
 pub mod nn;
 pub mod tokenizer;
 pub mod transformer;
+
+use crate::transformer::Cache;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
@@ -121,8 +123,16 @@ fn main() -> Result<(), Box<dyn Error>> {
     let mut num_generated_tokens = 0usize;
     let mut id = 0usize;
     let mut utf8_buffer: Vec<u8> = Vec::new();
-    let mut k_colmaj_caches = vec![Vec::<f32>::new(); model.n_layer];
-    let mut v_colmaj_caches = vec![Vec::<f32>::new(); model.n_layer];
+
+    let mut caches = Vec::new();
+    for _ in &model.layers {
+        let cache = Cache {
+            k: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_h], vec![])?,
+            v: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_h], vec![])?,
+        };
+        caches.push(cache)
+    }
+
     let mut backend = CpuEngine::serial();
 
     let performance_timer = Instant::now();
@@ -135,14 +145,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             num_prompted_tokens += 1;
         }
 
-        let logits = transformer::transformer(
-            id,
-            pos,
-            &model,
-            &mut k_colmaj_caches,
-            &mut v_colmaj_caches,
-            &mut backend,
-        )?;
+        let logits = transformer::transformer(id, pos, &model, &mut caches, &mut backend)?;
         num_processed_tokens += 1;
 
         /*
