@@ -24,11 +24,10 @@ use serde_json::Value;
 use tenferro_cpu::CpuEngine;
 use tenferro_runtime::{TypedTensor, TypedTensorSessionOpsExt};
 
-pub mod loader;
 pub mod model;
 pub mod nn;
 pub mod tokenizer;
-pub mod transformer;
+// pub mod transformer;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
@@ -79,7 +78,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     let model = {
         let tensors = {
             let path = &format!("{}/model.safetensors", &args[1]);
-            loader::load_safetensors(path)?
+            safetenferro::load_safetensors_permuted(path)?
         };
         let config: HashMap<String, Value> = {
             let path = &format!("{}/config.json", &args[1]);
@@ -90,6 +89,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         model::get_model(tensors, config)?
     };
 
+    /*
     let (is_deterministic, beta) = {
         let temperature: f32 = args[2].parse()?;
         if temperature < 0.0f32 {
@@ -224,6 +224,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             "tokens"
         }
     );
+    */
 
     Ok(())
 }
