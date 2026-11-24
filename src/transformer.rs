@@ -381,8 +381,59 @@ pub fn transformer(
         Some(&layer.ln_1_bias),
         model.layer_norm_epsilon,
         engine,
-    )?;
-    b.print()?;
+    )?; // [num_e]
+
+    // According to my tests
+    // 	   vector.matmul(&matrix)   (vector is [1, a])
+    // and its mathematically equivalent
+    //     [&vector, &matrix].einsum("a,ab->b")
+    // and equivalent
+    //     [&vector, &matrix].einsum("a,ba->b")    (matrix is transposed)
+    // have similar performance
+    // and they are noticeably faster than mathematically equivalent
+    // 	   matrix.matmul(&vector)   (vector is [a, 1])
+    // or
+    //     [&matrix, &vector].einsum("ab,a->b")
+    // or
+    //     [&matrix, &vector].einsum("ba,a->b")    (matrix is transposed)
+
+    // `num_q` is `num_e*3`.
+    let b = [&b, &layer.attn_c_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
+    let b = b.add(&layer.attn_c_attn_bias, engine)?; // [num_q]
+    let b = b.reshape(&[model.num_i, model.num_h, 3], engine)?; // [num_i, num_h, 3]
+
+    let q = {
+        let config = SliceConfig {
+            starts: vec![0, 0, 0],
+            limits: vec![model.num_i, model.num_h, 1],
+            strides: vec![1, 1, 1],
+        };
+        b.slice(config, engine)?
+    }; // [num_i, num_h, 1]
+    let k = {
+        let config = SliceConfig {
+            starts: vec![0, 0, 1],
+            limits: vec![model.num_i, model.num_h, 2],
+            strides: vec![1, 1, 1],
+        };
+        b.slice(config, engine)?
+    }; // [num_i, num_h, 1]
+    let v = {
+        let config = SliceConfig {
+            starts: vec![0, 0, 2],
+            limits: vec![model.num_i, model.num_h, 3],
+            strides: vec![1, 1, 1],
+        };
+        b.slice(config, engine)?
+    }; // [num_i, num_h, 1]
+
+    let q = q.reshape(&[model.num_i, model.num_h], engine)?; // [num_i, num_h]
+    let k = k.reshape(&[model.num_i, model.num_h], engine)?; // [num_i, num_h]
+    let v = v.reshape(&[model.num_i, model.num_h], engine)?; // [num_i, num_h]
+
+    q.print()?;
+    k.print()?;
+    v.print()?;
     panic!("panic!");
 
     /*
