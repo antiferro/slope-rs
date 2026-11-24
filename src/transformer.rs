@@ -15,14 +15,16 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use std::error::Error;
-use std::iter::zip;
+// use std::iter::zip;
 
+use antiferro_pretty::Pretty;
 use tenferro_cpu::CpuEngine;
-use tenferro_einsum::TypedTensorEinsumExt;
-use tenferro_runtime::{TypedTensor, TypedTensorSessionOpsExt};
+use tenferro_einsum::TensorEinsumExt;
+use tenferro_runtime::{SliceConfig, Tensor, TensorSessionOpsExt};
 
 use crate::model::{Layer, Model};
 
+/*
 fn layer_norm(
     x: &TypedTensor<f32>,
     g: &TypedTensor<f32>,
@@ -312,6 +314,7 @@ fn feed_forward(
 
     Ok(x)
 }
+*/
 
 // The transformer of the GPT-2 architecture.
 pub fn transformer(
@@ -320,8 +323,32 @@ pub fn transformer(
     model: &Model,
     k_colmaj_caches: &mut [Vec<f32>],
     v_colmaj_caches: &mut [Vec<f32>],
-    backend: &mut CpuEngine,
-) -> Result<TypedTensor<f32>, Box<dyn Error>> {
+    engine: &mut CpuEngine,
+) -> Result<(), Box<dyn Error>> {
+    let token_embedding = {
+        let config = SliceConfig {
+            starts: vec![0, id],
+            limits: vec![model.num_e, id + 1],
+            strides: vec![1, 1],
+        };
+        model.wte.slice(config, engine)?
+    }; // [num_e, 1]
+    let mut token_embedding = token_embedding.reshape(&[model.num_e], engine)?; // [num_e]
+
+    let position_embedding = {
+        let config = SliceConfig {
+            starts: vec![0, pos],
+            limits: vec![model.num_e, pos + 1],
+            strides: vec![1, 1],
+        };
+        model.wpe.slice(config, engine)?
+    }; // [num_e, 1]
+    let mut position_embedding = position_embedding.reshape(&[model.num_e], engine)?; // [num_e]
+
+    let mut a = token_embedding.add(&position_embedding, engine)?; // [num_e]
+    a.print()?;
+    panic!("stop!!!");
+    /*
     // x = model.wte[:, id+1] + model.wpe[:, pos]
     let mut x = model.id_embd_vecs[id].add(&model.pos_embd_vecs[pos], backend)?;
 
@@ -355,8 +382,12 @@ pub fn transformer(
     x = model.wte_transposed.matmul(&x, backend)?;
 
     Ok(x)
+    */
+
+    Ok(())
 }
 
+/*
 // Pretty-print a 2D `TypedTensor` for debug.
 #[allow(dead_code)]
 fn show(tensor: &TypedTensor<f32>) -> Result<(), Box<dyn Error>> {
@@ -391,3 +422,4 @@ fn show(tensor: &TypedTensor<f32>) -> Result<(), Box<dyn Error>> {
 
     Ok(())
 }
+*/

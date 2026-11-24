@@ -27,7 +27,7 @@ use tenferro_runtime::{TypedTensor, TypedTensorSessionOpsExt};
 pub mod model;
 pub mod nn;
 pub mod tokenizer;
-// pub mod transformer;
+pub mod transformer;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
@@ -89,7 +89,6 @@ fn main() -> Result<(), Box<dyn Error>> {
         model::get_model(tensors, config)?
     };
 
-    /*
     let (is_deterministic, beta) = {
         let temperature: f32 = args[2].parse()?;
         if temperature < 0.0f32 {
@@ -146,6 +145,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         )?;
         num_processed_tokens += 1;
 
+        /*
         if pos >= ids.len() - 1 {
             if is_deterministic {
                 id = logits
@@ -193,6 +193,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             std::io::stdout().flush()?;
             num_generated_tokens += 1;
         }
+        */
     }
     println!();
     let performance_time = performance_timer.elapsed().as_secs_f64();
@@ -224,7 +225,6 @@ fn main() -> Result<(), Box<dyn Error>> {
             "tokens"
         }
     );
-    */
 
     Ok(())
 }

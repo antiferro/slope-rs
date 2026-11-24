@@ -37,6 +37,9 @@ pub struct Layer {
 }
 
 pub struct Model {
+    pub n_layer: usize,
+    pub n_ctx: usize,
+    pub num_e: usize,
     pub num_h: usize,
     pub num_i: usize,
     pub layer_norm_epsilon: f64,
@@ -79,6 +82,9 @@ pub fn get_model(
     };
 
     let model = Model {
+        n_layer: config["n_layer"].as_u64().unwrap() as usize,
+        n_ctx: config["n_ctx"].as_u64().unwrap() as usize,
+        num_e,
         num_h,
         num_i,
         layer_norm_epsilon: config["layer_norm_epsilon"].as_f64().unwrap(),
