@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use std::error::Error;
-// use std::iter::zip;
+use std::iter::zip;
 
 use antiferro_pretty::Pretty;
 use tenferro_cpu::CpuEngine;
@@ -346,35 +346,46 @@ pub fn transformer(
     let mut position_embedding = position_embedding.reshape(&[model.num_e], engine)?; // [num_e]
 
     let mut a = token_embedding.add(&position_embedding, engine)?; // [num_e]
-    a.print()?;
-    panic!("stop!!!");
+
+    // for (layer, (k_colmaj, v_colmaj)) in zip(
+    //     &model.layers,
+    //     zip(k_colmaj_caches.iter_mut(), v_colmaj_caches.iter_mut()),
+    // ) {
+
     /*
-    // x = model.wte[:, id+1] + model.wpe[:, pos]
-    let mut x = model.id_embd_vecs[id].add(&model.pos_embd_vecs[pos], backend)?;
+    // y = layer_norm(x, layer.g1, layer.t1, model)
+    let y = layer_norm(&x, &layer.g1, &layer.t1, model, backend)?;
 
-    for (layer, (k_colmaj, v_colmaj)) in zip(
-        &model.layers,
-        zip(k_colmaj_caches.iter_mut(), v_colmaj_caches.iter_mut()),
-    ) {
-        // y = layer_norm(x, layer.g1, layer.t1, model)
-        let y = layer_norm(&x, &layer.g1, &layer.t1, model, backend)?;
+    // y = multi_head_attention!(y, layer, k, v, pos, model)
+    let y = multi_head_attention(&y, layer, k_colmaj, v_colmaj, pos, model, backend)?;
 
-        // y = multi_head_attention!(y, layer, k, v, pos, model)
-        let y = multi_head_attention(&y, layer, k_colmaj, v_colmaj, pos, model, backend)?;
+    // x += y
+    x = x.add(&y, backend)?;
 
-        // x += y
-        x = x.add(&y, backend)?;
+    // y = layer_norm(x, layer.g2, layer.t2, model)
+    let y = layer_norm(&x, &layer.g2, &layer.t2, model, backend)?;
 
-        // y = layer_norm(x, layer.g2, layer.t2, model)
-        let y = layer_norm(&x, &layer.g2, &layer.t2, model, backend)?;
+    // y = feed_forward(y, layer, model)
+    let y = feed_forward(&y, layer, model, backend)?;
 
-        // y = feed_forward(y, layer, model)
-        let y = feed_forward(&y, layer, model, backend)?;
+    // x += y
+    x = x.add(&y, backend)?;
+    */
+    // }
+    let layer = &model.layers[0];
 
-        // x += y
-        x = x.add(&y, backend)?;
-    }
+    // Layernorm is tenferro's builtin now.
+    let b = a.layer_norm(
+        0,
+        Some(&layer.ln_1_weight),
+        Some(&layer.ln_1_bias),
+        model.layer_norm_epsilon,
+        engine,
+    )?;
+    b.print()?;
+    panic!("panic!");
 
+    /*
     // x = layer_norm(x, model.gf, model.tf, model)
     x = layer_norm(&x, &model.gf, &model.tf, model, backend)?;
 
