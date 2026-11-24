@@ -403,8 +403,8 @@ pub fn transformer(
     //     [&matrix, &vector].einsum("ba,a->b")    (matrix is transposed)
 
     // `num_q` is `num_e*3`.
-    let b = [&b, &layer.attn_c_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
-    let b = b.add(&layer.attn_c_attn_bias, engine)?; // [num_q]
+    let b = [&b, &layer.attn_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
+    let b = b.add(&layer.attn_attn_bias, engine)?; // [num_q]
     let b = b.reshape(&[model.num_i, model.num_h, 3], engine)?; // [num_i, num_h, 3]
 
     let q = b.slice(
@@ -439,9 +439,16 @@ pub fn transformer(
     cache.k = Tensor::concatenate(&[&cache.k, &k], 1, engine)?; // [num_i, num_p, num_h]
     cache.v = Tensor::concatenate(&[&cache.v, &v], 1, engine)?; // [num_i, num_p, num_h]
 
-    q.print()?;
-    cache.k.print()?;
-    cache.v.print()?;
+    let b = [&q, &cache.k].einsum("ih,iph->ph", engine)?; // [num_p, num_h]
+    let b = b.scale_real(1.0 / (model.num_i as f64).sqrt(), engine)?; // [num_p, num_h]
+    // tenferro has builtin softmax as well.
+    let b = b.softmax(0, engine)?; // [num_p, num_h]
+    let b = [&b, &cache.v].einsum("ph,iph->ih", engine)?; // [num_i, num_h]
+    let b = b.reshape(&[model.num_e], engine)?; // [num_e]
+    let b = [&b, &layer.attn_proj_weight].einsum("e,Ee->E", engine)?; // [num_e]
+    let b = b.add(&layer.attn_proj_bias, engine)?; // [num_e]
+
+    b.print()?;
     panic!("panic!");
 
     /*

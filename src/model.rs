@@ -24,16 +24,16 @@ use tenferro_runtime::Tensor;
 pub struct Layer {
     pub ln_1_weight: Tensor,
     pub ln_1_bias: Tensor,
-    pub attn_c_attn_weight: Tensor,
-    pub attn_c_attn_bias: Tensor,
-    pub attn_c_proj_weight: Tensor,
-    pub attn_c_proj_bias: Tensor,
+    pub attn_attn_weight: Tensor,
+    pub attn_attn_bias: Tensor,
+    pub attn_proj_weight: Tensor,
+    pub attn_proj_bias: Tensor,
     pub ln_2_weight: Tensor,
     pub ln_2_bias: Tensor,
-    pub mlp_c_fc_weight: Tensor,
-    pub mlp_c_fc_bias: Tensor,
-    pub mlp_c_proj_weight: Tensor,
-    pub mlp_c_proj_bias: Tensor,
+    pub mlp_fc_weight: Tensor,
+    pub mlp_fc_bias: Tensor,
+    pub mlp_proj_weight: Tensor,
+    pub mlp_proj_bias: Tensor,
 }
 
 pub struct Model {
@@ -64,16 +64,16 @@ pub fn get_model(
             let layer = Layer {
                 ln_1_weight: tensors[&format!("h.{i}.ln_1.weight")].duplicate()?,
                 ln_1_bias: tensors[&format!("h.{i}.ln_1.bias")].duplicate()?,
-                attn_c_attn_weight: tensors[&format!("h.{i}.attn.c_attn.weight")].duplicate()?,
-                attn_c_attn_bias: tensors[&format!("h.{i}.attn.c_attn.bias")].duplicate()?,
-                attn_c_proj_weight: tensors[&format!("h.{i}.attn.c_proj.weight")].duplicate()?,
-                attn_c_proj_bias: tensors[&format!("h.{i}.attn.c_proj.bias")].duplicate()?,
+                attn_attn_weight: tensors[&format!("h.{i}.attn.c_attn.weight")].duplicate()?,
+                attn_attn_bias: tensors[&format!("h.{i}.attn.c_attn.bias")].duplicate()?,
+                attn_proj_weight: tensors[&format!("h.{i}.attn.c_proj.weight")].duplicate()?,
+                attn_proj_bias: tensors[&format!("h.{i}.attn.c_proj.bias")].duplicate()?,
                 ln_2_weight: tensors[&format!("h.{i}.ln_2.weight")].duplicate()?,
                 ln_2_bias: tensors[&format!("h.{i}.ln_2.bias")].duplicate()?,
-                mlp_c_fc_weight: tensors[&format!("h.{i}.mlp.c_fc.weight")].duplicate()?,
-                mlp_c_fc_bias: tensors[&format!("h.{i}.mlp.c_fc.bias")].duplicate()?,
-                mlp_c_proj_weight: tensors[&format!("h.{i}.mlp.c_proj.weight")].duplicate()?,
-                mlp_c_proj_bias: tensors[&format!("h.{i}.mlp.c_proj.bias")].duplicate()?,
+                mlp_fc_weight: tensors[&format!("h.{i}.mlp.c_fc.weight")].duplicate()?,
+                mlp_fc_bias: tensors[&format!("h.{i}.mlp.c_fc.bias")].duplicate()?,
+                mlp_proj_weight: tensors[&format!("h.{i}.mlp.c_proj.weight")].duplicate()?,
+                mlp_proj_bias: tensors[&format!("h.{i}.mlp.c_proj.bias")].duplicate()?,
             };
             layers.push(layer);
         }
