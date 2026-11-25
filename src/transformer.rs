@@ -328,7 +328,7 @@ pub fn transformer(
     model: &Model,
     caches: &mut [Cache],
     engine: &mut CpuEngine,
-) -> Result<(), Box<dyn Error>> {
+) -> Result<Tensor, Box<dyn Error>> {
     let token_embedding = model.wte.slice(
         SliceConfig {
             starts: vec![0, id],
@@ -351,138 +351,112 @@ pub fn transformer(
 
     let mut a = token_embedding.add(&position_embedding, engine)?; // [num_e]
 
-    // for (layer, (k_colmaj, v_colmaj)) in zip(
-    //     &model.layers,
-    //     zip(k_colmaj_caches.iter_mut(), v_colmaj_caches.iter_mut()),
-    // ) {
+    for (layer, cache) in zip(&model.layers, caches) {
+        // Layernorm is tenferro's builtin now.
+        let b = a.layer_norm(
+            0,
+            Some(&layer.ln_1_weight),
+            Some(&layer.ln_1_bias),
+            model.layer_norm_epsilon,
+            engine,
+        )?; // [num_e]
 
-    /*
-    // y = layer_norm(x, layer.g1, layer.t1, model)
-    let y = layer_norm(&x, &layer.g1, &layer.t1, model, backend)?;
+        // According to my tests
+        // 	   vector.matmul(&matrix)   (vector is [1, a])
+        // and its mathematically equivalent
+        //     [&vector, &matrix].einsum("a,ab->b")
+        // and equivalent
+        //     [&vector, &matrix].einsum("a,ba->b")    (matrix is transposed)
+        // have similar performance
+        // and they are noticeably faster than mathematically equivalent
+        // 	   matrix.matmul(&vector)   (vector is [a, 1])
+        // or
+        //     [&matrix, &vector].einsum("ab,a->b")
+        // or
+        //     [&matrix, &vector].einsum("ba,a->b")    (matrix is transposed)
 
-    // y = multi_head_attention!(y, layer, k, v, pos, model)
-    let y = multi_head_attention(&y, layer, k_colmaj, v_colmaj, pos, model, backend)?;
+        // `num_q` is `num_e*3`.
+        let b = [&b, &layer.attn_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
+        let b = b.add(&layer.attn_attn_bias, engine)?; // [num_q]
+        let b = b.reshape(&[model.num_i, model.num_h, 3], engine)?; // [num_i, num_h, 3]
 
-    // x += y
-    x = x.add(&y, backend)?;
+        let q = b.slice(
+            SliceConfig {
+                starts: vec![0, 0, 0],
+                limits: vec![model.num_i, model.num_h, 1],
+                strides: vec![1, 1, 1],
+            },
+            engine,
+        )?; // [num_i, num_h, 1]
+        let k = b.slice(
+            SliceConfig {
+                starts: vec![0, 0, 1],
+                limits: vec![model.num_i, model.num_h, 2],
+                strides: vec![1, 1, 1],
+            },
+            engine,
+        )?; // [num_i, num_h, 1]
+        let v = b.slice(
+            SliceConfig {
+                starts: vec![0, 0, 2],
+                limits: vec![model.num_i, model.num_h, 3],
+                strides: vec![1, 1, 1],
+            },
+            engine,
+        )?; // [num_i, num_h, 1]
 
-    // y = layer_norm(x, layer.g2, layer.t2, model)
-    let y = layer_norm(&x, &layer.g2, &layer.t2, model, backend)?;
+        let q = q.reshape(&[model.num_i, model.num_h], engine)?; // [num_i, num_h]
+        let k = k.reshape(&[model.num_i, 1, model.num_h], engine)?; // [num_i, 1, num_h]
+        let v = v.reshape(&[model.num_i, 1, model.num_h], engine)?; // [num_i, 1, num_h]
 
-    // y = feed_forward(y, layer, model)
-    let y = feed_forward(&y, layer, model, backend)?;
+        cache.k = Tensor::concatenate(&[&cache.k, &k], 1, engine)?; // [num_i, num_p, num_h]
+        cache.v = Tensor::concatenate(&[&cache.v, &v], 1, engine)?; // [num_i, num_p, num_h]
 
-    // x += y
-    x = x.add(&y, backend)?;
-    */
-    // }
-    let layer = &model.layers[0];
-    let cache = &mut caches[0];
+        let b = [&q, &cache.k].einsum("ih,iph->ph", engine)?; // [num_p, num_h]
+        let b = b.scale_real(1.0 / (model.num_i as f64).sqrt(), engine)?; // [num_p, num_h]
+        // tenferro has builtin softmax as well.
+        let b = b.softmax(0, engine)?; // [num_p, num_h]
+        let b = [&b, &cache.v].einsum("ph,iph->ih", engine)?; // [num_i, num_h]
+        let b = b.reshape(&[model.num_e], engine)?; // [num_e]
+        let b = [&b, &layer.attn_proj_weight].einsum("e,Ee->E", engine)?; // [num_e]
+        let b = b.add(&layer.attn_proj_bias, engine)?; // [num_e]
 
-    // Layernorm is tenferro's builtin now.
-    let b = a.layer_norm(
+        a = a.add(&b, engine)?; // [num_e]
+
+        let b = a.layer_norm(
+            0,
+            Some(&layer.ln_2_weight),
+            Some(&layer.ln_2_bias),
+            model.layer_norm_epsilon,
+            engine,
+        )?; // [num_e]
+
+        let b = [&b, &layer.mlp_fc_weight].einsum("e,fe->f", engine)?; // [num_f]
+        let b = b.add(&layer.mlp_fc_bias, engine)?; // [num_f]
+
+        // tenferro now has gelu in its own.
+        let b = b.gelu_tanh(engine)?; // [num_e]
+
+        let b = [&b, &layer.mlp_proj_weight].einsum("f,ef->e", engine)?; // [num_e]
+        let b = b.add(&layer.mlp_proj_bias, engine)?; // [num_e]
+
+        a = a.add(&b, engine)?; // [num_e]
+    }
+
+    let a = a.layer_norm(
         0,
-        Some(&layer.ln_1_weight),
-        Some(&layer.ln_1_bias),
+        Some(&model.ln_f_weight),
+        Some(&model.ln_f_bias),
         model.layer_norm_epsilon,
         engine,
     )?; // [num_e]
 
-    // According to my tests
-    // 	   vector.matmul(&matrix)   (vector is [1, a])
-    // and its mathematically equivalent
-    //     [&vector, &matrix].einsum("a,ab->b")
-    // and equivalent
-    //     [&vector, &matrix].einsum("a,ba->b")    (matrix is transposed)
-    // have similar performance
-    // and they are noticeably faster than mathematically equivalent
-    // 	   matrix.matmul(&vector)   (vector is [a, 1])
-    // or
-    //     [&matrix, &vector].einsum("ab,a->b")
-    // or
-    //     [&matrix, &vector].einsum("ba,a->b")    (matrix is transposed)
-
-    // `num_q` is `num_e*3`.
-    let b = [&b, &layer.attn_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
-    let b = b.add(&layer.attn_attn_bias, engine)?; // [num_q]
-    let b = b.reshape(&[model.num_i, model.num_h, 3], engine)?; // [num_i, num_h, 3]
-
-    let q = b.slice(
-        SliceConfig {
-            starts: vec![0, 0, 0],
-            limits: vec![model.num_i, model.num_h, 1],
-            strides: vec![1, 1, 1],
-        },
-        engine,
-    )?; // [num_i, num_h, 1]
-    let k = b.slice(
-        SliceConfig {
-            starts: vec![0, 0, 1],
-            limits: vec![model.num_i, model.num_h, 2],
-            strides: vec![1, 1, 1],
-        },
-        engine,
-    )?; // [num_i, num_h, 1]
-    let v = b.slice(
-        SliceConfig {
-            starts: vec![0, 0, 2],
-            limits: vec![model.num_i, model.num_h, 3],
-            strides: vec![1, 1, 1],
-        },
-        engine,
-    )?; // [num_i, num_h, 1]
-
-    let q = q.reshape(&[model.num_i, model.num_h], engine)?; // [num_i, num_h]
-    let k = k.reshape(&[model.num_i, 1, model.num_h], engine)?; // [num_i, 1, num_h]
-    let v = v.reshape(&[model.num_i, 1, model.num_h], engine)?; // [num_i, 1, num_h]
-
-    cache.k = Tensor::concatenate(&[&cache.k, &k], 1, engine)?; // [num_i, num_p, num_h]
-    cache.v = Tensor::concatenate(&[&cache.v, &v], 1, engine)?; // [num_i, num_p, num_h]
-
-    let b = [&q, &cache.k].einsum("ih,iph->ph", engine)?; // [num_p, num_h]
-    let b = b.scale_real(1.0 / (model.num_i as f64).sqrt(), engine)?; // [num_p, num_h]
-    // tenferro has builtin softmax as well.
-    let b = b.softmax(0, engine)?; // [num_p, num_h]
-    let b = [&b, &cache.v].einsum("ph,iph->ih", engine)?; // [num_i, num_h]
-    let b = b.reshape(&[model.num_e], engine)?; // [num_e]
-    let b = [&b, &layer.attn_proj_weight].einsum("e,Ee->E", engine)?; // [num_e]
-    let b = b.add(&layer.attn_proj_bias, engine)?; // [num_e]
-
-    a = a.add(&b, engine)?; // [num_e]
-
-    let b = a.layer_norm(
-        0,
-        Some(&layer.ln_2_weight),
-        Some(&layer.ln_2_bias),
-        model.layer_norm_epsilon,
-        engine,
-    )?; // [num_e]
-
-    let b = [&b, &layer.mlp_fc_weight].einsum("e,fe->f", engine)?; // [num_f]
-    let b = b.add(&layer.mlp_fc_bias, engine)?; // [num_f]
-
-    // tenferro now has gelu in its own.
-    let b = b.gelu_tanh(engine)?; // [num_e]
-
-    let b = [&b, &layer.mlp_proj_weight].einsum("f,ef->e", engine)?; // [num_e]
-    let b = b.add(&layer.mlp_proj_bias, engine)?; // [num_e]
-
-    a = a.add(&b, engine)?; // [num_e]
+    let a = [&a, &model.wte].einsum("e,ev->v", engine)?; // [num_v]
 
     a.print()?;
     panic!("panic!");
 
-    /*
-    // x = layer_norm(x, model.gf, model.tf, model)
-    x = layer_norm(&x, &model.gf, &model.tf, model, backend)?;
-
-    // x = transpose(model.wte) * x
-    x = model.wte_transposed.matmul(&x, backend)?;
-
-    Ok(x)
-    */
-
-    Ok(())
+    Ok(a)
 }
 
 /*
