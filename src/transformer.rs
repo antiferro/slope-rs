@@ -448,7 +448,28 @@ pub fn transformer(
     let b = [&b, &layer.attn_proj_weight].einsum("e,Ee->E", engine)?; // [num_e]
     let b = b.add(&layer.attn_proj_bias, engine)?; // [num_e]
 
-    b.print()?;
+    a = a.add(&b, engine)?; // [num_e]
+
+    let b = a.layer_norm(
+        0,
+        Some(&layer.ln_2_weight),
+        Some(&layer.ln_2_bias),
+        model.layer_norm_epsilon,
+        engine,
+    )?; // [num_e]
+
+    let b = [&b, &layer.mlp_fc_weight].einsum("e,fe->f", engine)?; // [num_f]
+    let b = b.add(&layer.mlp_fc_bias, engine)?; // [num_f]
+
+    // tenferro now has gelu in its own.
+    let b = b.gelu_tanh(engine)?; // [num_e]
+
+    let b = [&b, &layer.mlp_proj_weight].einsum("f,ef->e", engine)?; // [num_e]
+    let b = b.add(&layer.mlp_proj_bias, engine)?; // [num_e]
+
+    a = a.add(&b, engine)?; // [num_e]
+
+    a.print()?;
     panic!("panic!");
 
     /*
