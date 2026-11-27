@@ -147,7 +147,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         num_processed_tokens += 1;
 
         if pos >= ids.len() - 1 {
-            id = x.sample(temperature, &mut engine)?;
+            id = x.sample(temperature, 0.0, &mut engine)?;
             let decoded = tokenizer::decode_unique_encoding(&id_to_token[&id], &mut utf8_buffer);
             print!("\x1b[1m{decoded}\x1b[22m");
             std::io::stdout().flush()?;
