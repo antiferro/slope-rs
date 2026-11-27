@@ -85,32 +85,32 @@ pub fn transformer(
         // `num_q` is `num_e*3`.
         let y = [&y, &layer.attn_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
         let y = y.add(&layer.attn_attn_bias, engine)?; // [num_q]
-        let y = y.reshape(&[model.num_i, model.num_h, 3], engine)?; // [num_i, num_h, 3]
+        let y = y.reshape(&[model.num_e, 3], engine)?; // [num_e, 3]
 
         let q = y.slice(
             SliceConfig {
-                starts: vec![0, 0, 0],
-                limits: vec![model.num_i, model.num_h, 1],
-                strides: vec![1, 1, 1],
+                starts: vec![0, 0],
+                limits: vec![model.num_e, 1],
+                strides: vec![1, 1],
             },
             engine,
-        )?; // [num_i, num_h, 1]
+        )?; // [num_e, 1]
         let k = y.slice(
             SliceConfig {
-                starts: vec![0, 0, 1],
-                limits: vec![model.num_i, model.num_h, 2],
-                strides: vec![1, 1, 1],
+                starts: vec![0, 1],
+                limits: vec![model.num_e, 2],
+                strides: vec![1, 1],
             },
             engine,
-        )?; // [num_i, num_h, 1]
+        )?; // [num_e, 1]
         let v = y.slice(
             SliceConfig {
-                starts: vec![0, 0, 2],
-                limits: vec![model.num_i, model.num_h, 3],
-                strides: vec![1, 1, 1],
+                starts: vec![0, 2],
+                limits: vec![model.num_e, 3],
+                strides: vec![1, 1],
             },
             engine,
-        )?; // [num_i, num_h, 1]
+        )?; // [num_e, 1]
 
         let q = q.reshape(&[model.num_i, model.num_h], engine)?; // [num_i, num_h]
         let k = k.reshape(&[model.num_i, 1, model.num_h], engine)?; // [num_i, 1, num_h]

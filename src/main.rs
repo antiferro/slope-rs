@@ -22,10 +22,11 @@ use std::time::Instant;
 
 use serde_json::Value;
 use tenferro_cpu::CpuEngine;
-use tenferro_runtime::{Tensor, TypedTensor};
+use tenferro_runtime::{Tensor, TensorSessionOpsExt};
 
 pub mod model;
 pub mod nn;
+pub mod sampler;
 pub mod tokenizer;
 pub mod transformer;
 
@@ -91,17 +92,13 @@ fn main() -> Result<(), Box<dyn Error>> {
         model::get_model(tensors, config)?
     };
 
-    let (is_deterministic, beta) = {
-        let temperature: f32 = args[2].parse()?;
-        if temperature < 0.0f32 {
+    let temperature = {
+        let temperature: f64 = args[2].parse()?;
+        if temperature < 0.0 {
             println!("Temperature must be ≥ 0.0.");
             return Ok(());
         }
-        let value = 1.0f32 / temperature;
-        (
-            temperature == 0.0f32,
-            TypedTensor::<f32>::from_vec_col_major(vec![], vec![value])?,
-        )
+        temperature
     };
 
     // ==== Tokenization ====
@@ -133,7 +130,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         caches.push(cache)
     }
 
-    let mut backend = CpuEngine::serial();
+    let mut engine = CpuEngine::serial();
 
     let performance_timer = Instant::now();
     for pos in 0..model.n_ctx {
@@ -145,58 +142,16 @@ fn main() -> Result<(), Box<dyn Error>> {
             num_prompted_tokens += 1;
         }
 
-        let logits = transformer::transformer(id, pos, &model, &mut caches, &mut backend)?;
+        let x = transformer::transformer(id, pos, &model, &mut caches, &mut engine)?;
         num_processed_tokens += 1;
 
-        /*
         if pos >= ids.len() - 1 {
-            if is_deterministic {
-                id = logits
-                    .host_data()?
-                    .iter()
-                    .enumerate()
-                    .max_by(|(_, prob0), (_, prob1)| prob0.total_cmp(prob1))
-                    .map(|(id, _)| id)
-                    .unwrap();
-            } else {
-                // logits ./ temperature
-                let x = logits.mul(&beta, &mut backend)?;
-
-                // maximum(logits ./ temperature)
-                let maximum = {
-                    let value = *x
-                        .host_data()?
-                        .iter()
-                        .max_by(|value0, value1| value0.total_cmp(value1))
-                        .unwrap();
-                    TypedTensor::<f32>::from_vec_col_major(vec![], vec![value])?
-                };
-
-                // numerator = exp.((logits ./ temperature) .- maximum(logits ./ temperature))
-                let numerator = x.sub(&maximum, &mut backend)?.exp(&mut backend)?;
-
-                // denominator = sum(exp.((logits ./ temperature) .- maximum(logits ./ temperature)))
-                let denominator = numerator.reduce_sum(Some(&[0]), &mut backend)?;
-
-                // numerator ./ denominator
-                let x = numerator.div(&denominator, &mut backend)?;
-
-                let rand_prob = rand::random_range(0.0f32..1.0f32);
-                let mut total_prob = 0.0f32;
-                for (x_id, prob) in x.host_data()?.iter().enumerate() {
-                    total_prob += prob;
-                    if rand_prob < total_prob {
-                        id = x_id;
-                        break;
-                    }
-                }
-            }
+            id = sampler::sample(x, temperature, &mut engine)?;
             let decoded = tokenizer::decode_unique_encoding(&id_to_token[&id], &mut utf8_buffer);
             print!("\x1b[1m{decoded}\x1b[22m");
             std::io::stdout().flush()?;
             num_generated_tokens += 1;
         }
-        */
     }
     println!();
     let performance_time = performance_timer.elapsed().as_secs_f64();
