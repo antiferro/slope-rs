@@ -30,6 +30,7 @@ pub mod sampler;
 pub mod tokenizer;
 pub mod transformer;
 
+use crate::sampler::Sampler;
 use crate::transformer::Cache;
 
 fn main() -> Result<(), Box<dyn Error>> {
@@ -146,7 +147,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         num_processed_tokens += 1;
 
         if pos >= ids.len() - 1 {
-            id = sampler::sample(x, temperature, &mut engine)?;
+            id = x.sample(temperature, &mut engine)?;
             let decoded = tokenizer::decode_unique_encoding(&id_to_token[&id], &mut utf8_buffer);
             print!("\x1b[1m{decoded}\x1b[22m");
             std::io::stdout().flush()?;
