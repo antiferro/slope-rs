@@ -14,11 +14,182 @@ use tenferro_runtime::{SliceConfig, Tensor, TensorSessionOpsExt};
 use crate::sampler::Sampler;
 use crate::util::byte_pair_encode;
 
+// TODO: argument order
 pub fn run_gpt2(temperature: f64, prompt: &str, model_dir: &str) -> Result<(), Box<dyn Error>> {
+    // TODO: reduce `?`
     let model = Model::from_files(Path::new(model_dir))?;
     let prompt_token_ids = tokenize(prompt, &model)?;
     generate(prompt_token_ids, &model, temperature)?;
     Ok(())
+}
+
+struct Layer {
+    ln_1_weight: Tensor,
+    ln_1_bias: Tensor,
+    attn_c_attn_weight: Tensor,
+    attn_c_attn_bias: Tensor,
+    attn_c_proj_weight: Tensor,
+    attn_c_proj_bias: Tensor,
+    ln_2_weight: Tensor,
+    ln_2_bias: Tensor,
+    mlp_c_fc_weight: Tensor,
+    mlp_c_fc_bias: Tensor,
+    mlp_c_proj_weight: Tensor,
+    mlp_c_proj_bias: Tensor,
+}
+
+struct Model {
+    token_to_token_id: HashMap<String, usize>,
+    token_id_to_token: HashMap<usize, String>,
+    token_pair_to_rank: HashMap<(String, String), u32>, // TODO: u32 -> usize
+
+    num_e: usize,
+    num_h: usize,
+    num_i: usize,
+
+    n_ctx: usize,
+    layer_norm_epsilon: f64,
+
+    wte_weight: Tensor,
+    wpe_weight: Tensor,
+    layers: Vec<Layer>,
+    ln_f_weight: Tensor,
+    ln_f_bias: Tensor,
+}
+
+impl Model {
+    fn from_files(model_dir: &Path) -> Result<Self, Box<dyn Error>> {
+        let (token_to_token_id, token_id_to_token) = {
+            let path = model_dir.join("vocab.json");
+            let file = File::open(path)?;
+            let reader = BufReader::new(file);
+
+            let token_to_token_id: HashMap<String, usize> = serde_json::from_reader(reader)?;
+            let token_id_to_token: HashMap<usize, String> = token_to_token_id
+                .iter()
+                .map(|(id, token)| (*token, id.clone()))
+                .collect();
+            (token_to_token_id, token_id_to_token)
+        };
+
+        let token_pair_to_rank = {
+            let path = model_dir.join("merges.txt");
+            let file = File::open(path)?;
+            let reader = BufReader::new(file);
+
+            let mut token_pair_to_rank = HashMap::new();
+            let mut rank = 0u32;
+            for line in reader.lines().map_while(Result::ok) {
+                // Skip a comment line.
+                if line.starts_with("#") {
+                    continue;
+                }
+                let mut split = line.split(" ");
+                let token0 = split.next().unwrap().to_string();
+                let token1 = split.next().unwrap().to_string();
+                token_pair_to_rank.insert((token0, token1), rank);
+                rank += 1;
+            }
+            token_pair_to_rank
+        };
+
+        let tensors = {
+            let path = model_dir.join("model.safetensors");
+            safetenferro::load_safetensors_permuted(path)?
+        };
+        let config: HashMap<String, Value> = {
+            let path = model_dir.join("config.json");
+            let file = File::open(path)?;
+            let reader = BufReader::new(file);
+            serde_json::from_reader(reader)?
+        };
+
+        let num_e = config["n_embd"].as_u64().unwrap() as usize;
+        let num_h = config["n_head"].as_u64().unwrap() as usize;
+        let num_i = num_e / num_h;
+
+        let layers = {
+            let mut layers = Vec::new();
+            let n_layer = config["n_layer"].as_u64().unwrap() as usize;
+            for i in 0..n_layer {
+                let layer = Layer {
+                    ln_1_weight: tensors[&format!("h.{i}.ln_1.weight")].duplicate()?,
+                    ln_1_bias: tensors[&format!("h.{i}.ln_1.bias")].duplicate()?,
+                    attn_c_attn_weight: tensors[&format!("h.{i}.attn.c_attn.weight")]
+                        .duplicate()?,
+                    attn_c_attn_bias: tensors[&format!("h.{i}.attn.c_attn.bias")].duplicate()?,
+                    attn_c_proj_weight: tensors[&format!("h.{i}.attn.c_proj.weight")]
+                        .duplicate()?,
+                    attn_c_proj_bias: tensors[&format!("h.{i}.attn.c_proj.bias")].duplicate()?,
+                    ln_2_weight: tensors[&format!("h.{i}.ln_2.weight")].duplicate()?,
+                    ln_2_bias: tensors[&format!("h.{i}.ln_2.bias")].duplicate()?,
+                    mlp_c_fc_weight: tensors[&format!("h.{i}.mlp.c_fc.weight")].duplicate()?,
+                    mlp_c_fc_bias: tensors[&format!("h.{i}.mlp.c_fc.bias")].duplicate()?,
+                    mlp_c_proj_weight: tensors[&format!("h.{i}.mlp.c_proj.weight")].duplicate()?,
+                    mlp_c_proj_bias: tensors[&format!("h.{i}.mlp.c_proj.bias")].duplicate()?,
+                };
+                layers.push(layer);
+            }
+            layers
+        };
+
+        let model = Self {
+            token_to_token_id,
+            token_id_to_token,
+            token_pair_to_rank,
+
+            num_e,
+            num_h,
+            num_i,
+
+            n_ctx: config["n_ctx"].as_u64().unwrap() as usize,
+            layer_norm_epsilon: config["layer_norm_epsilon"].as_f64().unwrap(),
+
+            wte_weight: tensors["wte.weight"].duplicate()?,
+            wpe_weight: tensors["wpe.weight"].duplicate()?,
+            layers,
+            ln_f_weight: tensors["ln_f.weight"].duplicate()?,
+            ln_f_bias: tensors["ln_f.bias"].duplicate()?,
+        };
+        Ok(model)
+    }
+}
+
+fn tokenize(prompt: &str, model: &Model) -> Result<Vec<usize>, Box<dyn Error>> {
+    // Split `input` by "\n" and " " and get `raw_tokens`.
+    // "\n" is a `raw_token` by itself.
+    // " " is attached to the next word.
+    let raw_tokens: Vec<String> = {
+        let mut raw_tokens = Vec::new();
+        for (i_line, line) in prompt.split("\n").enumerate() {
+            if i_line >= 1 {
+                raw_tokens.push(String::from("\n"));
+            }
+
+            for (i_word, word) in line.split(" ").enumerate() {
+                if i_word == 0 && !word.is_empty() {
+                    raw_tokens.push(word.to_string());
+                } else if i_word >= 1 {
+                    raw_tokens.push(format!(" {word}"));
+                }
+            }
+        }
+        raw_tokens
+            .iter()
+            .map(|raw_token| encode_unique_encoding(raw_token))
+            .collect()
+    };
+    let ids = byte_pair_encode(
+        raw_tokens,
+        &model.token_to_token_id,
+        &model.token_pair_to_rank,
+    );
+    if ids.is_empty() {
+        return Err("Your prompt should not be empty.".into());
+    } else if ids.len() >= model.n_ctx {
+        return Err("Your prompt exceeds the context length. Try shorter prompt.".into());
+    }
+    Ok(ids)
 }
 
 fn encode_unique_encoding(text: &str) -> String {
@@ -38,7 +209,7 @@ fn encode_unique_encoding(text: &str) -> String {
         .collect()
 }
 
-pub fn decode_unique_encoding(text: &str, utf8_buffer: &mut Vec<u8>) -> String {
+fn decode_unique_encoding(text: &str, utf8_buffer: &mut Vec<u8>) -> String {
     let new_buffer: Vec<u8> = text
         .chars()
         .map(|x| {
@@ -85,163 +256,6 @@ pub fn decode_unique_encoding(text: &str, utf8_buffer: &mut Vec<u8>) -> String {
     }
 }
 
-struct Layer {
-    ln_1_weight: Tensor,
-    ln_1_bias: Tensor,
-    attn_attn_weight: Tensor,
-    attn_attn_bias: Tensor,
-    attn_proj_weight: Tensor,
-    attn_proj_bias: Tensor,
-    ln_2_weight: Tensor,
-    ln_2_bias: Tensor,
-    mlp_fc_weight: Tensor,
-    mlp_fc_bias: Tensor,
-    mlp_proj_weight: Tensor,
-    mlp_proj_bias: Tensor,
-}
-
-struct Model {
-    token_to_id: HashMap<String, usize>,
-    id_to_token: HashMap<usize, String>,
-    ranks: HashMap<(String, String), u32>,
-    n_ctx: usize,
-    num_e: usize,
-    num_h: usize,
-    num_i: usize,
-    layer_norm_epsilon: f64,
-    wte: Tensor,
-    wpe: Tensor,
-    ln_f_weight: Tensor,
-    ln_f_bias: Tensor,
-    layers: Vec<Layer>,
-}
-
-impl Model {
-    fn from_files(model_dir: &Path) -> Result<Self, Box<dyn Error>> {
-        let (token_to_id, id_to_token) = {
-            let path = model_dir.join("vocab.json");
-            let file = File::open(path)?;
-            let reader = BufReader::new(file);
-
-            let token_to_id: HashMap<String, usize> = serde_json::from_reader(reader)?;
-            let id_to_token: HashMap<usize, String> = token_to_id
-                .iter()
-                .map(|(id, token)| (*token, id.clone()))
-                .collect();
-            (token_to_id, id_to_token)
-        };
-
-        let ranks = {
-            let path = model_dir.join("merges.txt");
-            let file = File::open(path)?;
-            let reader = BufReader::new(file);
-
-            let mut ranks = HashMap::new();
-            let mut rank = 0u32;
-            for line in reader.lines().map_while(Result::ok) {
-                // Skip a comment line.
-                if line.starts_with("#") {
-                    continue;
-                }
-                let mut split = line.split(" ");
-                let token0 = split.next().unwrap().to_string();
-                let token1 = split.next().unwrap().to_string();
-                ranks.insert((token0, token1), rank);
-                rank += 1;
-            }
-            ranks
-        };
-
-        let tensors = {
-            let path = model_dir.join("model.safetensors");
-            safetenferro::load_safetensors_permuted(path)?
-        };
-        let config: HashMap<String, Value> = {
-            let path = model_dir.join("config.json");
-            let file = File::open(path)?;
-            let reader = BufReader::new(file);
-            serde_json::from_reader(reader)?
-        };
-
-        let num_e = config["n_embd"].as_u64().unwrap() as usize;
-        let num_h = config["n_head"].as_u64().unwrap() as usize;
-        let num_i = num_e / num_h;
-
-        let layers = {
-            let mut layers = Vec::new();
-            let n_layer = config["n_layer"].as_u64().unwrap() as usize;
-            for i in 0..n_layer {
-                let layer = Layer {
-                    ln_1_weight: tensors[&format!("h.{i}.ln_1.weight")].duplicate()?,
-                    ln_1_bias: tensors[&format!("h.{i}.ln_1.bias")].duplicate()?,
-                    attn_attn_weight: tensors[&format!("h.{i}.attn.c_attn.weight")].duplicate()?,
-                    attn_attn_bias: tensors[&format!("h.{i}.attn.c_attn.bias")].duplicate()?,
-                    attn_proj_weight: tensors[&format!("h.{i}.attn.c_proj.weight")].duplicate()?,
-                    attn_proj_bias: tensors[&format!("h.{i}.attn.c_proj.bias")].duplicate()?,
-                    ln_2_weight: tensors[&format!("h.{i}.ln_2.weight")].duplicate()?,
-                    ln_2_bias: tensors[&format!("h.{i}.ln_2.bias")].duplicate()?,
-                    mlp_fc_weight: tensors[&format!("h.{i}.mlp.c_fc.weight")].duplicate()?,
-                    mlp_fc_bias: tensors[&format!("h.{i}.mlp.c_fc.bias")].duplicate()?,
-                    mlp_proj_weight: tensors[&format!("h.{i}.mlp.c_proj.weight")].duplicate()?,
-                    mlp_proj_bias: tensors[&format!("h.{i}.mlp.c_proj.bias")].duplicate()?,
-                };
-                layers.push(layer);
-            }
-            layers
-        };
-
-        let model = Self {
-            token_to_id,
-            id_to_token,
-            ranks,
-            n_ctx: config["n_ctx"].as_u64().unwrap() as usize,
-            num_e,
-            num_h,
-            num_i,
-            layer_norm_epsilon: config["layer_norm_epsilon"].as_f64().unwrap(),
-            wte: tensors["wte.weight"].duplicate()?,
-            wpe: tensors["wpe.weight"].duplicate()?,
-            ln_f_weight: tensors["ln_f.weight"].duplicate()?,
-            ln_f_bias: tensors["ln_f.bias"].duplicate()?,
-            layers,
-        };
-        Ok(model)
-    }
-}
-
-fn tokenize(prompt: &str, model: &Model) -> Result<Vec<usize>, Box<dyn Error>> {
-    // Split `input` by "\n" and " " and get `raw_tokens`.
-    // "\n" is a `raw_token` by itself.
-    // " " is attached to the next word.
-    let raw_tokens: Vec<String> = {
-        let mut raw_tokens = Vec::new();
-        for (i_line, line) in prompt.split("\n").enumerate() {
-            if i_line >= 1 {
-                raw_tokens.push(String::from("\n"));
-            }
-
-            for (i_word, word) in line.split(" ").enumerate() {
-                if i_word == 0 && !word.is_empty() {
-                    raw_tokens.push(word.to_string());
-                } else if i_word >= 1 {
-                    raw_tokens.push(format!(" {word}"));
-                }
-            }
-        }
-        raw_tokens
-            .iter()
-            .map(|raw_token| encode_unique_encoding(raw_token))
-            .collect()
-    };
-    let ids = byte_pair_encode(raw_tokens, &model.token_to_id, &model.ranks);
-    if ids.is_empty() {
-        return Err("Your prompt should not be empty.".into());
-    } else if ids.len() >= model.n_ctx {
-        return Err("Your prompt exceeds the context length. Try shorter prompt.".into());
-    }
-    Ok(ids)
-}
-
 struct Cache {
     k: Tensor,
     v: Tensor,
@@ -273,18 +287,18 @@ fn generate(
     for pos in 0..model.n_ctx {
         if pos < prompt_token_ids.len() {
             id = prompt_token_ids[pos];
-            let decoded = decode_unique_encoding(&model.id_to_token[&id], &mut utf8_buffer);
+            let decoded = decode_unique_encoding(&model.token_id_to_token[&id], &mut utf8_buffer);
             print!("\x1b[1;90m{decoded}\x1b[22;39m");
             std::io::stdout().flush()?;
             num_prompted_tokens += 1;
         }
 
-        let x = transformer(id, pos, &model, &mut caches, &mut engine)?;
+        let x = transformer(id, pos, model, &mut caches, &mut engine)?;
         num_processed_tokens += 1;
 
         if pos >= prompt_token_ids.len() - 1 {
             id = x.sample(temperature, 0.0, &mut engine)?;
-            let decoded = decode_unique_encoding(&model.id_to_token[&id], &mut utf8_buffer);
+            let decoded = decode_unique_encoding(&model.token_id_to_token[&id], &mut utf8_buffer);
             print!("\x1b[1m{decoded}\x1b[22m");
             std::io::stdout().flush()?;
             num_generated_tokens += 1;
@@ -346,7 +360,7 @@ fn transformer(
     caches: &mut [Cache],
     engine: &mut CpuEngine,
 ) -> Result<Tensor, Box<dyn Error>> {
-    let token_embedding = model.wte.slice(
+    let token_embedding = model.wte_weight.slice(
         SliceConfig {
             starts: vec![0, id],
             limits: vec![model.num_e, id + 1],
@@ -356,7 +370,7 @@ fn transformer(
     )?; // [num_e, 1]
     let token_embedding = token_embedding.reshape(&[model.num_e], engine)?; // [num_e]
 
-    let position_embedding = model.wpe.slice(
+    let position_embedding = model.wpe_weight.slice(
         SliceConfig {
             starts: vec![0, pos],
             limits: vec![model.num_e, pos + 1],
@@ -378,8 +392,8 @@ fn transformer(
         )?; // [num_e]
 
         // `num_q` is `num_e*3`.
-        let y = [&y, &layer.attn_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
-        let y = y.add(&layer.attn_attn_bias, engine)?; // [num_q]
+        let y = [&y, &layer.attn_c_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
+        let y = y.add(&layer.attn_c_attn_bias, engine)?; // [num_q]
         let y = y.reshape(&[model.num_e, 3], engine)?; // [num_e, 3]
 
         let q = y.slice(
@@ -419,8 +433,8 @@ fn transformer(
         let y = y.softmax(0, engine)?; // [num_p, num_h]
         let y = [&y, &cache.v].einsum("ph,iph->ih", engine)?; // [num_i, num_h]
         let y = y.reshape(&[model.num_e], engine)?; // [num_e]
-        let y = [&y, &layer.attn_proj_weight].einsum("e,Ee->E", engine)?; // [num_e]
-        let y = y.add(&layer.attn_proj_bias, engine)?; // [num_e]
+        let y = [&y, &layer.attn_c_proj_weight].einsum("e,Ee->E", engine)?; // [num_e]
+        let y = y.add(&layer.attn_c_proj_bias, engine)?; // [num_e]
 
         x = x.add(&y, engine)?; // [num_e]
 
@@ -432,11 +446,11 @@ fn transformer(
             engine,
         )?; // [num_e]
 
-        let y = [&y, &layer.mlp_fc_weight].einsum("e,fe->f", engine)?; // [num_f]
-        let y = y.add(&layer.mlp_fc_bias, engine)?; // [num_f]
+        let y = [&y, &layer.mlp_c_fc_weight].einsum("e,fe->f", engine)?; // [num_f]
+        let y = y.add(&layer.mlp_c_fc_bias, engine)?; // [num_f]
         let y = y.gelu_tanh(engine)?; // [num_f]
-        let y = [&y, &layer.mlp_proj_weight].einsum("f,ef->e", engine)?; // [num_e]
-        let y = y.add(&layer.mlp_proj_bias, engine)?; // [num_e]
+        let y = [&y, &layer.mlp_c_proj_weight].einsum("f,ef->e", engine)?; // [num_e]
+        let y = y.add(&layer.mlp_c_proj_bias, engine)?; // [num_e]
 
         x = x.add(&y, engine)?; // [num_e]
     }
@@ -449,7 +463,7 @@ fn transformer(
         engine,
     )?; // [num_e]
 
-    let x = [&x, &model.wte].einsum("e,ev->v", engine)?; // [num_v]
+    let x = [&x, &model.wte_weight].einsum("e,ev->v", engine)?; // [num_v]
 
     Ok(x)
 }
