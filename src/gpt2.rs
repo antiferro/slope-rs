@@ -15,9 +15,21 @@ use crate::transformer::Cache;
 pub fn run_gpt2(
     model: Model,
     temperature: f64,
-    ids: Vec<usize>,
     id_to_token: HashMap<usize, String>,
+    prompt: &str,
+    token_to_id: HashMap<String, usize>,
+    ranks: HashMap<(String, String), u32>,
 ) -> Result<(), Box<dyn Error>> {
+    // Token IDs
+    let ids = tokenizer::tokenize(&token_to_id, &ranks, prompt)?;
+    if ids.is_empty() {
+        println!("Your prompt should not be empty.");
+        return Ok(());
+    } else if ids.len() >= model.n_ctx {
+        println!("Your prompt exceeds the context length. Try shorter prompt.");
+        return Ok(());
+    }
+
     let mut num_prompted_tokens = 0usize;
     let mut num_processed_tokens = 0usize;
     let mut num_generated_tokens = 0usize;
