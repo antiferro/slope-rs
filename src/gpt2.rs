@@ -3,6 +3,7 @@ use std::error::Error;
 use std::fs::File;
 use std::io::{BufRead, BufReader, Write};
 use std::iter::zip;
+use std::path::Path;
 use std::time::Instant;
 
 use serde_json::Value;
@@ -48,19 +49,7 @@ pub fn run_gpt2(temperature: f64, prompt: &str, model_dir: &str) -> Result<(), B
         ranks
     };
 
-    let model = {
-        let tensors = {
-            let path = &format!("{model_dir}/model.safetensors");
-            safetenferro::load_safetensors_permuted(path)?
-        };
-        let config: HashMap<String, Value> = {
-            let path = &format!("{model_dir}/config.json");
-            let file = File::open(path)?;
-            let reader = BufReader::new(file);
-            serde_json::from_reader(reader)?
-        };
-        get_model(tensors, config)?
-    };
+    let model = Model::from_files(Path::new(model_dir))?;
 
     // Token IDs
     let ids = tokenizer::tokenize(&token_to_id, &ranks, prompt)?;
@@ -172,50 +161,60 @@ pub struct Model {
     pub layers: Vec<Layer>,
 }
 
-pub fn get_model(
-    tensors: HashMap<String, Tensor>,
-    config: HashMap<String, Value>,
-) -> Result<Model, Box<dyn Error>> {
-    let num_e = config["n_embd"].as_u64().unwrap() as usize;
-    let num_h = config["n_head"].as_u64().unwrap() as usize;
-    let num_i = num_e / num_h;
+impl Model {
+    fn from_files(model_dir: &Path) -> Result<Self, Box<dyn Error>> {
+        let tensors = {
+            let path = model_dir.join("model.safetensors");
+            safetenferro::load_safetensors_permuted(path)?
+        };
+        let config: HashMap<String, Value> = {
+            let path = model_dir.join("config.json");
+            let file = File::open(path)?;
+            let reader = BufReader::new(file);
+            serde_json::from_reader(reader)?
+        };
 
-    let layers = {
-        let mut layers = Vec::new();
-        let n_layer = config["n_layer"].as_u64().unwrap() as usize;
-        for i in 0..n_layer {
-            let layer = Layer {
-                ln_1_weight: tensors[&format!("h.{i}.ln_1.weight")].duplicate()?,
-                ln_1_bias: tensors[&format!("h.{i}.ln_1.bias")].duplicate()?,
-                attn_attn_weight: tensors[&format!("h.{i}.attn.c_attn.weight")].duplicate()?,
-                attn_attn_bias: tensors[&format!("h.{i}.attn.c_attn.bias")].duplicate()?,
-                attn_proj_weight: tensors[&format!("h.{i}.attn.c_proj.weight")].duplicate()?,
-                attn_proj_bias: tensors[&format!("h.{i}.attn.c_proj.bias")].duplicate()?,
-                ln_2_weight: tensors[&format!("h.{i}.ln_2.weight")].duplicate()?,
-                ln_2_bias: tensors[&format!("h.{i}.ln_2.bias")].duplicate()?,
-                mlp_fc_weight: tensors[&format!("h.{i}.mlp.c_fc.weight")].duplicate()?,
-                mlp_fc_bias: tensors[&format!("h.{i}.mlp.c_fc.bias")].duplicate()?,
-                mlp_proj_weight: tensors[&format!("h.{i}.mlp.c_proj.weight")].duplicate()?,
-                mlp_proj_bias: tensors[&format!("h.{i}.mlp.c_proj.bias")].duplicate()?,
-            };
-            layers.push(layer);
-        }
-        layers
-    };
+        let num_e = config["n_embd"].as_u64().unwrap() as usize;
+        let num_h = config["n_head"].as_u64().unwrap() as usize;
+        let num_i = num_e / num_h;
 
-    let model = Model {
-        n_ctx: config["n_ctx"].as_u64().unwrap() as usize,
-        num_e,
-        num_h,
-        num_i,
-        layer_norm_epsilon: config["layer_norm_epsilon"].as_f64().unwrap(),
-        wte: tensors["wte.weight"].duplicate()?,
-        wpe: tensors["wpe.weight"].duplicate()?,
-        ln_f_weight: tensors["ln_f.weight"].duplicate()?,
-        ln_f_bias: tensors["ln_f.bias"].duplicate()?,
-        layers,
-    };
-    Ok(model)
+        let layers = {
+            let mut layers = Vec::new();
+            let n_layer = config["n_layer"].as_u64().unwrap() as usize;
+            for i in 0..n_layer {
+                let layer = Layer {
+                    ln_1_weight: tensors[&format!("h.{i}.ln_1.weight")].duplicate()?,
+                    ln_1_bias: tensors[&format!("h.{i}.ln_1.bias")].duplicate()?,
+                    attn_attn_weight: tensors[&format!("h.{i}.attn.c_attn.weight")].duplicate()?,
+                    attn_attn_bias: tensors[&format!("h.{i}.attn.c_attn.bias")].duplicate()?,
+                    attn_proj_weight: tensors[&format!("h.{i}.attn.c_proj.weight")].duplicate()?,
+                    attn_proj_bias: tensors[&format!("h.{i}.attn.c_proj.bias")].duplicate()?,
+                    ln_2_weight: tensors[&format!("h.{i}.ln_2.weight")].duplicate()?,
+                    ln_2_bias: tensors[&format!("h.{i}.ln_2.bias")].duplicate()?,
+                    mlp_fc_weight: tensors[&format!("h.{i}.mlp.c_fc.weight")].duplicate()?,
+                    mlp_fc_bias: tensors[&format!("h.{i}.mlp.c_fc.bias")].duplicate()?,
+                    mlp_proj_weight: tensors[&format!("h.{i}.mlp.c_proj.weight")].duplicate()?,
+                    mlp_proj_bias: tensors[&format!("h.{i}.mlp.c_proj.bias")].duplicate()?,
+                };
+                layers.push(layer);
+            }
+            layers
+        };
+
+        let model = Self {
+            n_ctx: config["n_ctx"].as_u64().unwrap() as usize,
+            num_e,
+            num_h,
+            num_i,
+            layer_norm_epsilon: config["layer_norm_epsilon"].as_f64().unwrap(),
+            wte: tensors["wte.weight"].duplicate()?,
+            wpe: tensors["wpe.weight"].duplicate()?,
+            ln_f_weight: tensors["ln_f.weight"].duplicate()?,
+            ln_f_bias: tensors["ln_f.bias"].duplicate()?,
+            layers,
+        };
+        Ok(model)
+    }
 }
 
 pub struct Cache {
