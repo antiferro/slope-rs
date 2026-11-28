@@ -59,18 +59,19 @@ struct Model {
 
 impl Model {
     fn from_files(model_dir: &Path) -> Result<Self, Box<dyn Error>> {
-        let (token_to_token_id, token_id_to_token) = {
+        // TODO: consider reading tokenizer.json
+
+        let token_to_token_id: HashMap<String, usize> = {
             let path = model_dir.join("vocab.json");
             let file = File::open(path)?;
             let reader = BufReader::new(file);
-
-            let token_to_token_id: HashMap<String, usize> = serde_json::from_reader(reader)?;
-            let token_id_to_token: HashMap<usize, String> = token_to_token_id
-                .iter()
-                .map(|(id, token)| (*token, id.clone()))
-                .collect();
-            (token_to_token_id, token_id_to_token)
+            serde_json::from_reader(reader)?
         };
+
+        let token_id_to_token = token_to_token_id
+            .iter()
+            .map(|(token, token_id)| (*token_id, token.clone()))
+            .collect();
 
         let token_pair_to_rank = {
             let path = model_dir.join("merges.txt");
