@@ -21,7 +21,6 @@ pub mod model;
 pub mod nn;
 pub mod sampler;
 pub mod tokenizer;
-pub mod transformer;
 
 use crate::gpt2::run_gpt2;
 
