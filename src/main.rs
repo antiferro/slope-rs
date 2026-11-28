@@ -17,7 +17,6 @@
 use std::error::Error;
 
 pub mod gpt2;
-pub mod model;
 pub mod nn;
 pub mod sampler;
 pub mod tokenizer;
