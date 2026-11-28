@@ -2,8 +2,8 @@ use std::collections::HashMap;
 
 pub fn byte_pair_encode(
     raw_tokens: Vec<String>,
-    token_to_id: HashMap<String, usize>,
-    ranks: HashMap<(String, String), u32>,
+    token_to_id: &HashMap<String, usize>, // I added & 2026-11-28
+    ranks: &HashMap<(String, String), u32>, // I added & 2026-11-28
 ) -> Vec<usize> {
     let mut ids = Vec::new();
     for raw_token in raw_tokens.iter() {

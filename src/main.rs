@@ -19,7 +19,7 @@ use std::error::Error;
 pub mod gpt2;
 pub mod nn;
 pub mod sampler;
-pub mod tokenizer;
+pub mod util;
 
 use crate::gpt2::run_gpt2;
 
