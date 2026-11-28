@@ -15,44 +15,10 @@ use crate::sampler::Sampler;
 use crate::tokenizer;
 
 pub fn run_gpt2(temperature: f64, prompt: &str, model_dir: &str) -> Result<(), Box<dyn Error>> {
-    let (token_to_id, id_to_token) = {
-        let path = &format!("{model_dir}/vocab.json");
-        let file = File::open(path)?;
-        let reader = BufReader::new(file);
-
-        let token_to_id: HashMap<String, usize> = serde_json::from_reader(reader)?;
-        let id_to_token: HashMap<usize, String> = token_to_id
-            .iter()
-            .map(|(id, token)| (*token, id.clone()))
-            .collect();
-        (token_to_id, id_to_token)
-    };
-
-    let ranks = {
-        let path = &format!("{model_dir}/merges.txt");
-        let file = File::open(path)?;
-        let reader = BufReader::new(file);
-
-        let mut ranks = HashMap::new();
-        let mut rank = 0u32;
-        for line in reader.lines().map_while(Result::ok) {
-            // Skip a comment line.
-            if line.starts_with("#") {
-                continue;
-            }
-            let mut split = line.split(" ");
-            let token0 = split.next().unwrap().to_string();
-            let token1 = split.next().unwrap().to_string();
-            ranks.insert((token0, token1), rank);
-            rank += 1;
-        }
-        ranks
-    };
-
     let model = Model::from_files(Path::new(model_dir))?;
 
     // Token IDs
-    let ids = tokenizer::tokenize(&token_to_id, &ranks, prompt)?;
+    let ids = tokenizer::tokenize(&model.token_to_id, &model.ranks, prompt)?;
     if ids.is_empty() {
         println!("Your prompt should not be empty.");
         return Ok(());
@@ -82,7 +48,8 @@ pub fn run_gpt2(temperature: f64, prompt: &str, model_dir: &str) -> Result<(), B
     for pos in 0..model.n_ctx {
         if pos < ids.len() {
             id = ids[pos];
-            let decoded = tokenizer::decode_unique_encoding(&id_to_token[&id], &mut utf8_buffer);
+            let decoded =
+                tokenizer::decode_unique_encoding(&model.id_to_token[&id], &mut utf8_buffer);
             print!("\x1b[1;90m{decoded}\x1b[22;39m");
             std::io::stdout().flush()?;
             num_prompted_tokens += 1;
@@ -93,7 +60,8 @@ pub fn run_gpt2(temperature: f64, prompt: &str, model_dir: &str) -> Result<(), B
 
         if pos >= ids.len() - 1 {
             id = x.sample(temperature, 0.0, &mut engine)?;
-            let decoded = tokenizer::decode_unique_encoding(&id_to_token[&id], &mut utf8_buffer);
+            let decoded =
+                tokenizer::decode_unique_encoding(&model.id_to_token[&id], &mut utf8_buffer);
             print!("\x1b[1m{decoded}\x1b[22m");
             std::io::stdout().flush()?;
             num_generated_tokens += 1;
@@ -133,36 +101,73 @@ pub fn run_gpt2(temperature: f64, prompt: &str, model_dir: &str) -> Result<(), B
     Ok(())
 }
 
-pub struct Layer {
-    pub ln_1_weight: Tensor,
-    pub ln_1_bias: Tensor,
-    pub attn_attn_weight: Tensor,
-    pub attn_attn_bias: Tensor,
-    pub attn_proj_weight: Tensor,
-    pub attn_proj_bias: Tensor,
-    pub ln_2_weight: Tensor,
-    pub ln_2_bias: Tensor,
-    pub mlp_fc_weight: Tensor,
-    pub mlp_fc_bias: Tensor,
-    pub mlp_proj_weight: Tensor,
-    pub mlp_proj_bias: Tensor,
+struct Layer {
+    ln_1_weight: Tensor,
+    ln_1_bias: Tensor,
+    attn_attn_weight: Tensor,
+    attn_attn_bias: Tensor,
+    attn_proj_weight: Tensor,
+    attn_proj_bias: Tensor,
+    ln_2_weight: Tensor,
+    ln_2_bias: Tensor,
+    mlp_fc_weight: Tensor,
+    mlp_fc_bias: Tensor,
+    mlp_proj_weight: Tensor,
+    mlp_proj_bias: Tensor,
 }
 
-pub struct Model {
-    pub n_ctx: usize,
-    pub num_e: usize,
-    pub num_h: usize,
-    pub num_i: usize,
-    pub layer_norm_epsilon: f64,
-    pub wte: Tensor,
-    pub wpe: Tensor,
-    pub ln_f_weight: Tensor,
-    pub ln_f_bias: Tensor,
-    pub layers: Vec<Layer>,
+struct Model {
+    token_to_id: HashMap<String, usize>,
+    id_to_token: HashMap<usize, String>,
+    ranks: HashMap<(String, String), u32>,
+    n_ctx: usize,
+    num_e: usize,
+    num_h: usize,
+    num_i: usize,
+    layer_norm_epsilon: f64,
+    wte: Tensor,
+    wpe: Tensor,
+    ln_f_weight: Tensor,
+    ln_f_bias: Tensor,
+    layers: Vec<Layer>,
 }
 
 impl Model {
     fn from_files(model_dir: &Path) -> Result<Self, Box<dyn Error>> {
+        let (token_to_id, id_to_token) = {
+            let path = model_dir.join("vocab.json");
+            let file = File::open(path)?;
+            let reader = BufReader::new(file);
+
+            let token_to_id: HashMap<String, usize> = serde_json::from_reader(reader)?;
+            let id_to_token: HashMap<usize, String> = token_to_id
+                .iter()
+                .map(|(id, token)| (*token, id.clone()))
+                .collect();
+            (token_to_id, id_to_token)
+        };
+
+        let ranks = {
+            let path = model_dir.join("merges.txt");
+            let file = File::open(path)?;
+            let reader = BufReader::new(file);
+
+            let mut ranks = HashMap::new();
+            let mut rank = 0u32;
+            for line in reader.lines().map_while(Result::ok) {
+                // Skip a comment line.
+                if line.starts_with("#") {
+                    continue;
+                }
+                let mut split = line.split(" ");
+                let token0 = split.next().unwrap().to_string();
+                let token1 = split.next().unwrap().to_string();
+                ranks.insert((token0, token1), rank);
+                rank += 1;
+            }
+            ranks
+        };
+
         let tensors = {
             let path = model_dir.join("model.safetensors");
             safetenferro::load_safetensors_permuted(path)?
@@ -202,6 +207,9 @@ impl Model {
         };
 
         let model = Self {
+            token_to_id,
+            id_to_token,
+            ranks,
             n_ctx: config["n_ctx"].as_u64().unwrap() as usize,
             num_e,
             num_h,
@@ -217,9 +225,9 @@ impl Model {
     }
 }
 
-pub struct Cache {
-    pub k: Tensor,
-    pub v: Tensor,
+struct Cache {
+    k: Tensor,
+    v: Tensor,
 }
 
 // According to my tests
@@ -237,7 +245,7 @@ pub struct Cache {
 //     [&matrix, &vector].einsum("ba,a->b")    (matrix is transposed)
 
 // The transformer of the GPT-2 architecture.
-pub fn transformer(
+fn transformer(
     id: usize,
     pos: usize,
     model: &Model,
