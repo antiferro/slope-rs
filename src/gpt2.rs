@@ -1,25 +1,68 @@
 use std::collections::HashMap;
 use std::error::Error;
-use std::io::Write;
+use std::fs::File;
+use std::io::{BufRead, BufReader, Write};
 use std::time::Instant;
 
+use serde_json::Value;
 use tenferro_cpu::CpuEngine;
 use tenferro_runtime::Tensor;
 
-use crate::model::Model;
+use crate::model;
 use crate::sampler::Sampler;
 use crate::tokenizer;
 use crate::transformer;
 use crate::transformer::Cache;
 
-pub fn run_gpt2(
-    model: Model,
-    temperature: f64,
-    id_to_token: HashMap<usize, String>,
-    prompt: &str,
-    token_to_id: HashMap<String, usize>,
-    ranks: HashMap<(String, String), u32>,
-) -> Result<(), Box<dyn Error>> {
+pub fn run_gpt2(temperature: f64, prompt: &str, model_dir: &str) -> Result<(), Box<dyn Error>> {
+    let (token_to_id, id_to_token) = {
+        let path = &format!("{model_dir}/vocab.json");
+        let file = File::open(path)?;
+        let reader = BufReader::new(file);
+
+        let token_to_id: HashMap<String, usize> = serde_json::from_reader(reader)?;
+        let id_to_token: HashMap<usize, String> = token_to_id
+            .iter()
+            .map(|(id, token)| (*token, id.clone()))
+            .collect();
+        (token_to_id, id_to_token)
+    };
+
+    let ranks = {
+        let path = &format!("{model_dir}/merges.txt");
+        let file = File::open(path)?;
+        let reader = BufReader::new(file);
+
+        let mut ranks = HashMap::new();
+        let mut rank = 0u32;
+        for line in reader.lines().map_while(Result::ok) {
+            // Skip a comment line.
+            if line.starts_with("#") {
+                continue;
+            }
+            let mut split = line.split(" ");
+            let token0 = split.next().unwrap().to_string();
+            let token1 = split.next().unwrap().to_string();
+            ranks.insert((token0, token1), rank);
+            rank += 1;
+        }
+        ranks
+    };
+
+    let model = {
+        let tensors = {
+            let path = &format!("{model_dir}/model.safetensors");
+            safetenferro::load_safetensors_permuted(path)?
+        };
+        let config: HashMap<String, Value> = {
+            let path = &format!("{model_dir}/config.json");
+            let file = File::open(path)?;
+            let reader = BufReader::new(file);
+            serde_json::from_reader(reader)?
+        };
+        model::get_model(tensors, config)?
+    };
+
     // Token IDs
     let ids = tokenizer::tokenize(&token_to_id, &ranks, prompt)?;
     if ids.is_empty() {

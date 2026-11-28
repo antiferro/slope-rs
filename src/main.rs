@@ -14,15 +14,7 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use std::collections::HashMap;
 use std::error::Error;
-use std::fs::File;
-use std::io::{BufRead, BufReader, Write};
-use std::time::Instant;
-
-use serde_json::Value;
-use tenferro_cpu::CpuEngine;
-use tenferro_runtime::{Tensor, TensorSessionOpsExt};
 
 pub mod gpt2;
 pub mod model;
@@ -32,8 +24,6 @@ pub mod tokenizer;
 pub mod transformer;
 
 use crate::gpt2::run_gpt2;
-use crate::sampler::Sampler;
-use crate::transformer::Cache;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
@@ -41,59 +31,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         println!("GPT-2 Inference with tenferro");
         println!(
             "Usage: \x1b[1m{} <path to model repository> <sampling temperature> <your prompt>\x1b[22m",
-            &args[0]
+            args[0]
         );
         println!("You may have to enclose 'your prompt' with quotes.");
         return Ok(());
     }
-
-    let (token_to_id, id_to_token) = {
-        let path = &format!("{}/vocab.json", &args[1]);
-        let file = File::open(path)?;
-        let reader = BufReader::new(file);
-
-        let token_to_id: HashMap<String, usize> = serde_json::from_reader(reader)?;
-        let id_to_token: HashMap<usize, String> = token_to_id
-            .iter()
-            .map(|(id, token)| (*token, id.clone()))
-            .collect();
-        (token_to_id, id_to_token)
-    };
-
-    let ranks = {
-        let path = &format!("{}/merges.txt", &args[1]);
-        let file = File::open(path)?;
-        let reader = BufReader::new(file);
-
-        let mut ranks = HashMap::new();
-        let mut rank = 0u32;
-        for line in reader.lines().map_while(Result::ok) {
-            // Skip a comment line.
-            if line.starts_with("#") {
-                continue;
-            }
-            let mut split = line.split(" ");
-            let token0 = split.next().unwrap().to_string();
-            let token1 = split.next().unwrap().to_string();
-            ranks.insert((token0, token1), rank);
-            rank += 1;
-        }
-        ranks
-    };
-
-    let model = {
-        let tensors = {
-            let path = &format!("{}/model.safetensors", &args[1]);
-            safetenferro::load_safetensors_permuted(path)?
-        };
-        let config: HashMap<String, Value> = {
-            let path = &format!("{}/config.json", &args[1]);
-            let file = File::open(path)?;
-            let reader = BufReader::new(file);
-            serde_json::from_reader(reader)?
-        };
-        model::get_model(tensors, config)?
-    };
 
     let temperature = {
         let temperature: f64 = args[2].parse()?;
@@ -104,9 +46,10 @@ fn main() -> Result<(), Box<dyn Error>> {
         temperature
     };
 
+    let model_dir = &args[1];
     let prompt = &args[3];
 
-    run_gpt2(model, temperature, id_to_token, prompt, token_to_id, ranks)?;
+    run_gpt2(temperature, prompt, model_dir)?;
 
     Ok(())
 }
