@@ -17,26 +17,30 @@
 use std::error::Error;
 
 pub mod gpt2;
+pub mod llama2;
 pub mod nn;
 pub mod sampler;
 pub mod util;
 
 use crate::gpt2::run_gpt2;
+use crate::llama2::run_llama2;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
-    if args.len() != 4 {
+    /*
+    if args.len() != 5 {
         println!("GPT-2 Inference with tenferro");
         println!(
-            "Usage: \x1b[1m{} <path to model repository> <sampling temperature> <your prompt>\x1b[22m",
+            "Usage: \x1b[1m{} gpt2|llama2 <path to model repository> <sampling temperature> [<your prompt>]\x1b[22m",
             args[0]
         );
         println!("You may have to enclose 'your prompt' with quotes.");
         return Ok(());
     }
+    */
 
     let temperature = {
-        let temperature: f64 = args[2].parse()?;
+        let temperature: f64 = args[3].parse()?;
         if temperature < 0.0 {
             println!("Temperature must be ≥ 0.0.");
             return Ok(());
@@ -44,10 +48,21 @@ fn main() -> Result<(), Box<dyn Error>> {
         temperature
     };
 
-    let model_dir = &args[1];
-    let prompt = &args[3];
+    let model_dir = &args[2];
 
-    run_gpt2(temperature, prompt, model_dir)?;
+    let top_p = 0.9;
+
+    let architecture = &args[1];
+    match architecture.as_str() {
+        "gpt2" => {
+            let prompt = &args[4];
+            run_gpt2(temperature, prompt, model_dir)?;
+        }
+        "llama2" => {
+            run_llama2(temperature as f32, top_p, &model_dir)?;
+        }
+        &_ => panic!("unrecognized architecture"),
+    }
 
     Ok(())
 }

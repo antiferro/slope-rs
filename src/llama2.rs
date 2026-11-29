@@ -11,7 +11,7 @@ use serde::Deserialize;
 use serde_json::Value;
 use tenferro_cpu::CpuEngine;
 use tenferro_einsum::EinsumOps;
-use tenferro_runtime::{SliceConfig, Tensor, CoreOps};
+use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
 use crate::util::byte_pair_encode;
 
@@ -192,7 +192,7 @@ fn tokenize(input: String, model: &Model) -> Vec<usize> {
 
     println!("{raw_tokens:?}");
 
-    byte_pair_encode(raw_tokens, model.token_to_id.clone(), model.ranks.clone())
+    byte_pair_encode(raw_tokens, &model.token_to_id, &model.ranks)
 }
 
 fn tokenize_first(input: String, model: &Model) -> Vec<usize> {
@@ -211,7 +211,7 @@ fn tokenize_first(input: String, model: &Model) -> Vec<usize> {
 
     println!("{raw_tokens:?}");
 
-    byte_pair_encode(raw_tokens, model.token_to_id.clone(), model.ranks.clone())
+    byte_pair_encode(raw_tokens, &model.token_to_id, &model.ranks)
 }
 
 fn transformer(
