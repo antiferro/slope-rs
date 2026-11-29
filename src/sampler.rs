@@ -1,5 +1,5 @@
 use tenferro_cpu::CpuEngine;
-use tenferro_runtime::{Engine, Tensor, TensorSessionOpsExt};
+use tenferro_runtime::{CoreOps, Engine, Tensor};
 use tenferro_tensor::Error;
 
 pub trait Sampler {

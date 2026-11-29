@@ -10,8 +10,8 @@ use safetenferro::load_safetensors_permuted;
 use serde::Deserialize;
 use serde_json::Value;
 use tenferro_cpu::CpuEngine;
-use tenferro_einsum::TensorEinsumExt;
-use tenferro_runtime::{SliceConfig, Tensor, TensorSessionOpsExt};
+use tenferro_einsum::EinsumOps;
+use tenferro_runtime::{SliceConfig, Tensor, CoreOps};
 
 use crate::util::byte_pair_encode;
 

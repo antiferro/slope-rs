@@ -8,8 +8,8 @@ use std::time::Instant;
 
 use serde_json::Value;
 use tenferro_cpu::CpuEngine;
-use tenferro_einsum::TensorEinsumExt;
-use tenferro_runtime::{SliceConfig, Tensor, TensorSessionOpsExt};
+use tenferro_einsum::EinsumOps;
+use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
 use crate::sampler::Sampler;
 use crate::util::byte_pair_encode;

@@ -5,7 +5,7 @@
 // softmax
 // rns_norm
 
-use tenferro_runtime::{DType, Engine, Tensor, TensorSessionOpsExt};
+use tenferro_runtime::{CoreOps, DType, Engine, Tensor};
 use tenferro_tensor::Result;
 
 pub trait NnSessionOpsExt: Sized {
