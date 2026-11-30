@@ -12,7 +12,7 @@ use tenferro_einsum::EinsumOps;
 use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
 use crate::sampler::Sampler;
-use crate::util::{byte_pair_encode, read_tokenizer_json};
+use crate::tokenizer::{byte_pair_encode, read_tokenizer_json};
 
 // TODO: argument order
 // TODO: top_p

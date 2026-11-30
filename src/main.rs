@@ -18,9 +18,8 @@ use std::error::Error;
 
 pub mod gpt2;
 pub mod llama2;
-pub mod nn;
 pub mod sampler;
-pub mod util;
+pub mod tokenizer;
 
 use crate::gpt2::run_gpt2;
 use crate::llama2::run_llama2;
@@ -59,7 +58,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             run_gpt2(temperature, prompt, model_dir)?;
         }
         "llama2" => {
-            run_llama2(temperature as f32, top_p, &model_dir)?;
+            run_llama2(temperature as f32, top_p, model_dir)?;
         }
         &_ => panic!("unrecognized architecture"),
     }

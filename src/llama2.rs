@@ -6,14 +6,13 @@ use std::iter::zip;
 use std::path::Path;
 use std::time::Instant;
 
-use antiferro_pretty::Pretty;
 use safetenferro::load_safetensors_permuted;
 use serde_json::Value;
 use tenferro_cpu::CpuEngine;
 use tenferro_einsum::EinsumOps;
 use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
-use crate::util::{byte_pair_encode, read_tokenizer_json};
+use crate::tokenizer::{byte_pair_encode, read_tokenizer_json};
 
 // TODO: temperature: f64
 // TODO: model_dir as Path
@@ -58,21 +57,6 @@ impl Model {
     fn from_files(model_dir: &Path) -> Result<Self, Box<dyn Error>> {
         let (token_to_token_id, token_id_to_token, ranks) =
             read_tokenizer_json(&model_dir.join("tokenizer.json"))?;
-
-        // I realized the GPT-2 model also offers tokenizer.json.
-        //
-        // The structure of the json is the same. Possibly standarized by Hugging Face (Tokenizers)??
-        // - version
-        // - truncation
-        // - padding
-        // - added_tokens
-        // - normalizer
-        // - pre_tokenizer
-        // - post_processor
-        // - decoder
-        // - model
-        //
-        // I may be able to unify the model loading!
 
         let config: HashMap<String, Value> = {
             let path = model_dir.join("config.json");
@@ -151,7 +135,7 @@ fn tokenize(input: String, model: &Model) -> Vec<usize> {
     // TODO: Make it correct! For example: input "a  b" -> wrong result.
 
     let mut raw_tokens = Vec::new();
-    for word in input.split(' ').into_iter() {
+    for word in input.split(' ') {
         // let raw_token = &format!(" {word}");
         let raw_token = word;
         let raw_token = raw_token.replace(" ", "\u{2581}");
@@ -171,7 +155,7 @@ fn tokenize_first(input: String, model: &Model) -> Vec<usize> {
     // TODO: Make it correct! For example: input "a  b" -> wrong result.
 
     let mut raw_tokens = Vec::new();
-    for word in input.split(' ').into_iter() {
+    for word in input.split(' ') {
         let raw_token = &format!(" {word}");
         let raw_token = raw_token.replace(" ", "\u{2581}");
         raw_tokens.push(raw_token);
@@ -191,7 +175,6 @@ struct Cache {
 // with my gpt2 inference code.
 fn generate(model: &Model, _temperature: f32, _top_p: f32) -> Result<(), Box<dyn Error>> {
     let mut token_id = 0usize;
-    let mut utf8_buffer = Vec::<u8>::new();
 
     let mut caches = Vec::new();
     for _ in &model.layers {
@@ -219,15 +202,15 @@ fn generate(model: &Model, _temperature: f32, _top_p: f32) -> Result<(), Box<dyn
 
         let mut ids = Vec::<usize>::new();
         if first {
-            ids.extend_from_slice(&tokenize_first(String::from("<|user|>"), &model)[..]);
+            ids.extend_from_slice(&tokenize_first(String::from("<|user|>"), model)[..]);
         } else {
-            ids.extend_from_slice(&tokenize(String::from("<|user|>"), &model)[..]);
+            ids.extend_from_slice(&tokenize(String::from("<|user|>"), model)[..]);
         }
         ids.push(newline_id);
-        ids.extend_from_slice(&tokenize(format!("{prompt}"), &model)[..]);
+        ids.extend_from_slice(&tokenize(String::from(prompt), model)[..]);
         ids.push(eos_id);
         ids.push(newline_id);
-        ids.extend_from_slice(&tokenize(String::from("<|assistant|>"), &model)[..]);
+        ids.extend_from_slice(&tokenize(String::from("<|assistant|>"), model)[..]);
         ids.push(newline_id);
 
         let performance_timer = Instant::now();
@@ -239,7 +222,7 @@ fn generate(model: &Model, _temperature: f32, _top_p: f32) -> Result<(), Box<dyn
             let decoded = &model.token_id_to_token[&token_id];
             print!("\x1b[1;35m{decoded}\x1b[22;39m");
             std::io::stdout().flush()?;
-            logits = transformer(&mut caches, token_id, pos, &model, &mut engine)?;
+            logits = transformer(&mut caches, token_id, pos, model, &mut engine)?;
             pos += 1;
             num_processed_tokens += 1;
         }
@@ -257,7 +240,7 @@ fn generate(model: &Model, _temperature: f32, _top_p: f32) -> Result<(), Box<dyn
             print!("\x1b[1;32m{decoded}\x1b[22;39m");
             std::io::stdout().flush()?;
 
-            logits = transformer(&mut caches, token_id, pos, &model, &mut engine)?;
+            logits = transformer(&mut caches, token_id, pos, model, &mut engine)?;
             pos += 1;
             num_processed_tokens += 1;
 
@@ -271,7 +254,7 @@ fn generate(model: &Model, _temperature: f32, _top_p: f32) -> Result<(), Box<dyn
         }
         println!();
 
-        logits = transformer(&mut caches, newline_id, pos, &model, &mut engine)?;
+        logits = transformer(&mut caches, newline_id, pos, model, &mut engine)?;
         pos += 1;
         num_processed_tokens += 1;
 
