@@ -1,7 +1,7 @@
 use std::collections::HashMap;
 use std::error::Error;
 use std::fs::File;
-use std::io::{BufRead, BufReader, Write};
+use std::io::{BufReader, Write};
 use std::iter::zip;
 use std::path::Path;
 use std::time::Instant;
@@ -12,7 +12,7 @@ use tenferro_einsum::EinsumOps;
 use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
 use crate::sampler::Sampler;
-use crate::util::byte_pair_encode;
+use crate::util::{byte_pair_encode, read_tokenizer_json};
 
 // TODO: argument order
 // TODO: top_p
@@ -61,41 +61,8 @@ struct Model {
 
 impl Model {
     fn from_files(model_dir: &Path) -> Result<Self, Box<dyn Error>> {
-        // TODO: read tokenizer.json
-
-        let token_to_token_id: HashMap<String, usize> = {
-            let path = model_dir.join("vocab.json");
-            let file = File::open(path)?;
-            let reader = BufReader::new(file);
-            serde_json::from_reader(reader)?
-        };
-
-        let token_id_to_token = token_to_token_id
-            .iter()
-            .map(|(token, token_id)| (*token_id, token.clone()))
-            .collect();
-
-        let token_pair_to_rank = {
-            let path = model_dir.join("merges.txt");
-            let file = File::open(path)?;
-            let reader = BufReader::new(file);
-
-            let mut token_pair_to_rank = HashMap::new();
-            let mut rank = 0u32;
-            for line in reader.lines().map_while(Result::ok) {
-                // Skip a comment line.
-                if line.starts_with("#") {
-                    continue;
-                }
-
-                let mut split = line.split(" ");
-                let token1 = split.next().unwrap().to_string();
-                let token2 = split.next().unwrap().to_string();
-                token_pair_to_rank.insert((token1, token2), rank);
-                rank += 1;
-            }
-            token_pair_to_rank
-        };
+        let (token_to_token_id, token_id_to_token, token_pair_to_rank) =
+            read_tokenizer_json(&model_dir.join("tokenizer.json"))?;
 
         let config: HashMap<String, Value> = {
             let path = model_dir.join("config.json");
