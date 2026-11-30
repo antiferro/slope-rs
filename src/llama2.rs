@@ -8,7 +8,6 @@ use std::time::Instant;
 
 use antiferro_pretty::Pretty;
 use safetenferro::load_safetensors_permuted;
-use serde::Deserialize;
 use serde_json::Value;
 use tenferro_cpu::CpuEngine;
 use tenferro_einsum::EinsumOps;
@@ -22,32 +21,6 @@ pub fn run_llama2(temperature: f32, top_p: f32, model_dir: &str) -> Result<(), B
     let model = Model::from_files(Path::new(model_dir))?;
     generate(&model, temperature, top_p)?;
     Ok(())
-}
-
-#[derive(Deserialize)]
-struct ModelTokenizerJson {
-    r#type: Value, // First time I use a raw identifier in *real* code!
-    dropout: Value,
-    unk_token: Value,
-    continuing_subword_prefix: Value,
-    end_of_word_suffix: Value,
-    fuse_unk: Value,
-    byte_fallback: Value,
-    vocab: HashMap<String, usize>,
-    merges: Vec<String>,
-}
-
-#[derive(Deserialize)]
-struct TokenizerJson {
-    version: Value,
-    truncation: Value,
-    padding: Value,
-    added_tokens: Value,
-    normalizer: Value,
-    pre_tokenizer: Value,
-    post_processor: Value,
-    decoder: Value,
-    model: ModelTokenizerJson,
 }
 
 struct Layer {
@@ -83,14 +56,20 @@ struct Model {
 
 impl Model {
     fn from_files(model_dir: &Path) -> Result<Self, Box<dyn Error>> {
-        let tokenizer: TokenizerJson = {
+        let tokenizer_json: Value = {
             let path = model_dir.join("tokenizer.json");
             let file = File::open(path)?;
             let reader = BufReader::new(file);
             serde_json::from_reader(reader)?
         };
 
-        let token_to_token_id = tokenizer.model.vocab;
+        let tokenizer_json_model = tokenizer_json.get("model").unwrap();
+
+        let tokenizer_json_model_vocab = tokenizer_json_model.get("vocab").unwrap();
+        let tokenizer_json_model_merges = tokenizer_json_model.get("merges").unwrap();
+
+        let token_to_token_id: HashMap<String, usize> =
+            serde_json::from_value(tokenizer_json_model_vocab.clone()).unwrap();
         let token_id_to_token: HashMap<usize, String> = token_to_token_id
             .iter()
             .map(|(id, token)| (*token, id.clone()))
@@ -98,7 +77,9 @@ impl Model {
 
         let ranks = {
             let mut ranks = HashMap::new();
-            for (rank, line) in tokenizer.model.merges.into_iter().enumerate() {
+            let merges: Vec<String> =
+                serde_json::from_value(tokenizer_json_model_merges.clone()).unwrap();
+            for (rank, line) in merges.into_iter().enumerate() {
                 let mut split = line.split(" ");
                 let token1 = split.next().unwrap().to_string();
                 let token2 = split.next().unwrap().to_string();
@@ -239,7 +220,7 @@ struct Cache {
 // with my gpt2 inference code.
 fn generate(model: &Model, _temperature: f32, _top_p: f32) -> Result<(), Box<dyn Error>> {
     let mut token_id = 0usize;
-    let mut buffer = Vec::<u8>::new();
+    let mut utf8_buffer = Vec::<u8>::new();
 
     let mut caches = Vec::new();
     for _ in &model.layers {
