@@ -37,7 +37,7 @@ struct Layer {
 struct Model {
     token_to_token_id: HashMap<String, usize>,
     token_id_to_token: HashMap<usize, String>,
-    ranks: HashMap<(String, String), u32>, // TODO u32 -> usize
+    token_pair_to_rank: HashMap<(String, String), u32>, // TODO u32 -> usize
 
     num_e: usize,
     num_h: usize,
@@ -55,7 +55,7 @@ struct Model {
 
 impl Model {
     fn from_files(model_dir: &Path) -> Result<Self, Box<dyn Error>> {
-        let (token_to_token_id, token_id_to_token, ranks) =
+        let (token_to_token_id, token_id_to_token, token_pair_to_rank) =
             read_tokenizer_json(&model_dir.join("tokenizer.json"))?;
 
         let config: HashMap<String, Value> = {
@@ -65,15 +65,15 @@ impl Model {
             serde_json::from_reader(reader)?
         };
 
-        let tensors = {
-            let path = model_dir.join("model.safetensors");
-            load_safetensors_permuted(path)?
-        };
-
         let num_e = config["hidden_size"].as_u64().unwrap() as usize;
         let num_h = config["num_attention_heads"].as_u64().unwrap() as usize;
         let num_k = config["num_key_value_heads"].as_u64().unwrap() as usize;
         let num_i = num_e / num_h;
+
+        let tensors = {
+            let path = model_dir.join("model.safetensors");
+            load_safetensors_permuted(path)?
+        };
 
         let layers = {
             let mut layers = Vec::new();
@@ -108,7 +108,7 @@ impl Model {
         let model = Self {
             token_to_token_id,
             token_id_to_token,
-            ranks,
+            token_pair_to_rank,
 
             num_e,
             num_h,
@@ -135,35 +135,19 @@ fn tokenize(input: String, model: &Model) -> Vec<usize> {
     // TODO: Make it correct! For example: input "a  b" -> wrong result.
 
     let mut raw_tokens = Vec::new();
-    for word in input.split(' ') {
-        // let raw_token = &format!(" {word}");
-        let raw_token = word;
+    for (i, word) in input.split(' ').enumerate() {
+        let raw_token = if i == 0 { word } else { &format!(" {word}") };
         let raw_token = raw_token.replace(" ", "\u{2581}");
         raw_tokens.push(raw_token);
     }
 
     println!("{raw_tokens:?}");
 
-    byte_pair_encode(raw_tokens, &model.token_to_token_id, &model.ranks)
-}
-
-fn tokenize_first(input: String, model: &Model) -> Vec<usize> {
-    if input.is_empty() {
-        return Vec::new();
-    }
-
-    // TODO: Make it correct! For example: input "a  b" -> wrong result.
-
-    let mut raw_tokens = Vec::new();
-    for word in input.split(' ') {
-        let raw_token = &format!(" {word}");
-        let raw_token = raw_token.replace(" ", "\u{2581}");
-        raw_tokens.push(raw_token);
-    }
-
-    println!("{raw_tokens:?}");
-
-    byte_pair_encode(raw_tokens, &model.token_to_token_id, &model.ranks)
+    byte_pair_encode(
+        raw_tokens,
+        &model.token_to_token_id,
+        &model.token_pair_to_rank,
+    )
 }
 
 struct Cache {
@@ -174,7 +158,10 @@ struct Cache {
 // TODO: share the stats ("n tokens generated" etc.) subroutine
 // with my gpt2 inference code.
 fn generate(model: &Model, _temperature: f32, _top_p: f32) -> Result<(), Box<dyn Error>> {
+    // TODO: utf8_buffer
+
     let mut token_id = 0usize;
+    let mut engine = CpuEngine::serial();
 
     let mut caches = Vec::new();
     for _ in &model.layers {
@@ -184,8 +171,6 @@ fn generate(model: &Model, _temperature: f32, _top_p: f32) -> Result<(), Box<dyn
         };
         caches.push(cache)
     }
-
-    let mut engine = CpuEngine::serial();
 
     let mut pos = 0usize;
     let mut first = true;
@@ -197,12 +182,13 @@ fn generate(model: &Model, _temperature: f32, _top_p: f32) -> Result<(), Box<dyn
         prompt.pop(); // Remove new line at the end of the string.
         println!("{prompt:?}");
 
-        let eos_id = 2usize;
-        let newline_id = 13usize;
+        let eos_id = model.token_to_token_id["</s>"];
+        let newline_id = model.token_to_token_id["<0x0A>"];
 
         let mut ids = Vec::<usize>::new();
         if first {
-            ids.extend_from_slice(&tokenize_first(String::from("<|user|>"), model)[..]);
+            ids.extend_from_slice(&tokenize(String::from(" <|user|>"), model)[..]);
+            first = false;
         } else {
             ids.extend_from_slice(&tokenize(String::from("<|user|>"), model)[..]);
         }
