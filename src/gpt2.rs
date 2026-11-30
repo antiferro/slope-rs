@@ -15,7 +15,8 @@ use crate::sampler::Sampler;
 use crate::util::byte_pair_encode;
 
 // TODO: argument order
-// TODO: temperature
+// TODO: top_p
+// TODO: model_dir as Path
 pub fn run_gpt2(temperature: f64, prompt: &str, model_dir: &str) -> Result<(), Box<dyn Error>> {
     // TODO: reduce `?`
     let model = Model::from_files(Path::new(model_dir))?;
@@ -293,7 +294,7 @@ fn generate(
             num_prompted_tokens += 1;
         }
 
-        let x = transformer(token_id, position, model, &mut caches, &mut engine)?;
+        let x = transformer(&mut caches, token_id, position, model, &mut engine)?;
         num_processed_tokens += 1;
 
         if position >= prompt_token_ids.len() - 1 {
@@ -333,10 +334,10 @@ fn generate(
 }
 
 fn transformer(
+    caches: &mut [Cache],
     token_id: usize,
     position: usize,
     model: &Model,
-    caches: &mut [Cache],
     engine: &mut CpuEngine,
 ) -> Result<Tensor, Box<dyn Error>> {
     let token_embedding = model.wte_weight.slice(
