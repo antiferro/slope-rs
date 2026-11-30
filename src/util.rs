@@ -1,4 +1,54 @@
 use std::collections::HashMap;
+use std::error::Error;
+use std::fs::File;
+use std::io::BufReader;
+use std::path::Path;
+
+use serde_json::Value;
+
+pub fn read_tokenizer_json(
+    json_path: &Path,
+) -> Result<
+    (
+        HashMap<String, usize>,
+        HashMap<usize, String>,
+        HashMap<(String, String), u32>,
+    ),
+    Box<dyn Error>,
+> {
+    let tokenizer_json: Value = {
+        let file = File::open(json_path)?;
+        let reader = BufReader::new(file);
+        serde_json::from_reader(reader)?
+    };
+
+    let tokenizer_json_model = tokenizer_json.get("model").unwrap();
+
+    let tokenizer_json_model_vocab = tokenizer_json_model.get("vocab").unwrap();
+    let tokenizer_json_model_merges = tokenizer_json_model.get("merges").unwrap();
+
+    let token_to_token_id: HashMap<String, usize> =
+        serde_json::from_value(tokenizer_json_model_vocab.clone()).unwrap();
+    let token_id_to_token: HashMap<usize, String> = token_to_token_id
+        .iter()
+        .map(|(id, token)| (*token, id.clone()))
+        .collect();
+
+    let ranks = {
+        let mut ranks = HashMap::new();
+        let merges: Vec<String> =
+            serde_json::from_value(tokenizer_json_model_merges.clone()).unwrap();
+        for (rank, line) in merges.into_iter().enumerate() {
+            let mut split = line.split(" ");
+            let token1 = split.next().unwrap().to_string();
+            let token2 = split.next().unwrap().to_string();
+            ranks.insert((token1, token2), rank as u32);
+        }
+        ranks
+    };
+
+    Ok((token_to_token_id, token_id_to_token, ranks))
+}
 
 pub fn byte_pair_encode(
     raw_tokens: Vec<String>,
