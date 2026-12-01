@@ -12,6 +12,7 @@ use tenferro_einsum::EinsumOps;
 use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
 use crate::sampler::Sampler;
+use crate::statistics::print_statistics;
 use crate::tokenizer::{byte_pair_encode, read_tokenizer_json};
 
 // TODO: argument order
@@ -275,26 +276,11 @@ fn generate(
     println!();
     let performance_time = performance_timer.elapsed().as_secs_f64();
 
-    macro_rules! pluralize {
-        ($a:ident) => {
-            if $a == 1 { "token" } else { "tokens" }
-        };
-    }
-
-    println!("\x1b[90mTook {performance_time:.3} s\x1b[39m");
-    println!(
-        "\x1b[90m{num_prompted_tokens} {} prompted\x1b[39m",
-        pluralize!(num_prompted_tokens)
-    );
-    println!(
-        "\x1b[90m{num_processed_tokens} {} processed by the transformer \
-        ({:.3} tok/s)\x1b[39m",
-        pluralize!(num_prompted_tokens),
-        (num_processed_tokens as f64) / performance_time
-    );
-    println!(
-        "\x1b[90m{num_generated_tokens} {} generated\x1b[39m",
-        pluralize!(num_generated_tokens)
+    print_statistics(
+        performance_time,
+        num_prompted_tokens,
+        num_processed_tokens,
+        num_generated_tokens,
     );
 
     Ok(())

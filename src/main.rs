@@ -16,9 +16,11 @@
 
 use std::error::Error;
 
+// TODO: remove pub
 pub mod gpt2;
 pub mod llama2;
 pub mod sampler;
+pub mod statistics;
 pub mod tokenizer;
 
 use crate::gpt2::run_gpt2;
