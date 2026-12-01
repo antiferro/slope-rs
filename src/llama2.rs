@@ -12,13 +12,15 @@ use tenferro_cpu::CpuEngine;
 use tenferro_einsum::EinsumOps;
 use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
+use crate::sampler::Sampler;
+use crate::statistics::print_statistics;
 use crate::tokenizer::{byte_pair_encode, read_tokenizer_json};
 
 // TODO: temperature: f64
 // TODO: model_dir as Path
 pub fn run_llama2(temperature: f32, top_p: f32, model_dir: &str) -> Result<(), Box<dyn Error>> {
     let model = Model::from_files(Path::new(model_dir))?;
-    generate(&model, temperature, top_p)?;
+    generate(&model, temperature as f64, 0.0)?; // TODO: top_p
     Ok(())
 }
 
@@ -38,6 +40,7 @@ struct Model {
     token_to_token_id: HashMap<String, usize>,
     token_id_to_token: HashMap<usize, String>,
     token_pair_to_rank: HashMap<(String, String), u32>, // TODO u32 -> usize
+    eos_token_id: usize,
 
     num_e: usize,
     num_h: usize,
@@ -109,6 +112,7 @@ impl Model {
             token_to_token_id,
             token_id_to_token,
             token_pair_to_rank,
+            eos_token_id: config["eos_token_id"].as_u64().unwrap() as usize,
 
             num_e,
             num_h,
@@ -157,7 +161,7 @@ struct Cache {
 
 // TODO: share the stats ("n tokens generated" etc.) subroutine
 // with my gpt2 inference code.
-fn generate(model: &Model, _temperature: f32, _top_p: f32) -> Result<(), Box<dyn Error>> {
+fn generate(model: &Model, temperature: f64, top_p: f32) -> Result<(), Box<dyn Error>> {
     // TODO: utf8_buffer
 
     let mut token_id = 0usize;
@@ -182,7 +186,6 @@ fn generate(model: &Model, _temperature: f32, _top_p: f32) -> Result<(), Box<dyn
         prompt.pop(); // Remove new line at the end of the string.
         println!("{prompt:?}");
 
-        let eos_id = model.token_to_token_id["</s>"];
         let newline_id = model.token_to_token_id["<0x0A>"];
 
         let mut ids = Vec::<usize>::new();
@@ -190,71 +193,61 @@ fn generate(model: &Model, _temperature: f32, _top_p: f32) -> Result<(), Box<dyn
             ids.extend_from_slice(&tokenize(String::from(" <|user|>"), model)[..]);
             first = false;
         } else {
+            ids.push(newline_id);
             ids.extend_from_slice(&tokenize(String::from("<|user|>"), model)[..]);
         }
         ids.push(newline_id);
         ids.extend_from_slice(&tokenize(String::from(prompt), model)[..]);
-        ids.push(eos_id);
+        ids.push(model.eos_token_id);
         ids.push(newline_id);
         ids.extend_from_slice(&tokenize(String::from("<|assistant|>"), model)[..]);
         ids.push(newline_id);
 
-        let performance_timer = Instant::now();
+        let mut token_id = 0usize;
+
+        let mut num_prompted_tokens = 0usize;
         let mut num_processed_tokens = 0usize;
+        let mut num_generated_tokens = 0usize;
 
-        let mut logits = Tensor::from_vec_col_major(vec![], vec![0])?; // Dummy
+        let performance_timer = Instant::now();
+        for position_sub in 0.. {
+            // 0.. Good syntax Rust!
 
-        for token_id in ids {
-            let decoded = &model.token_id_to_token[&token_id];
-            print!("\x1b[1;35m{decoded}\x1b[22;39m");
-            std::io::stdout().flush()?;
-            logits = transformer(&mut caches, token_id, pos, model, &mut engine)?;
-            pos += 1;
+            if position_sub < ids.len() {
+                token_id = ids[position_sub];
+                num_prompted_tokens += 1;
+
+                // TODO: `decode` function
+                let decoded = &model.token_id_to_token[&token_id];
+                print!("\x1b[1;90m{decoded}\x1b[22;39m");
+                std::io::stdout().flush()?;
+            };
+
+            let x = transformer(&mut caches, token_id, pos, model, &mut engine)?;
             num_processed_tokens += 1;
-        }
-
-        token_id = logits
-            .as_slice::<f32>()?
-            .iter()
-            .enumerate()
-            .max_by(|(_, prob0), (_, prob1)| prob0.total_cmp(prob1))
-            .map(|(token_id, _)| token_id)
-            .unwrap();
-
-        while token_id != eos_id {
-            let decoded = &model.token_id_to_token[&token_id];
-            print!("\x1b[1;32m{decoded}\x1b[22;39m");
-            std::io::stdout().flush()?;
-
-            logits = transformer(&mut caches, token_id, pos, model, &mut engine)?;
             pos += 1;
-            num_processed_tokens += 1;
 
-            token_id = logits
-                .as_slice::<f32>()?
-                .iter()
-                .enumerate()
-                .max_by(|(_, prob0), (_, prob1)| prob0.total_cmp(prob1))
-                .map(|(token_id, _)| token_id)
-                .unwrap();
+            if position_sub >= ids.len() - 1 {
+                token_id = x.sample(temperature, top_p, &mut engine)?;
+                num_generated_tokens += 1;
+
+                if token_id == model.eos_token_id {
+                    break;
+                } else {
+                    let decoded = &model.token_id_to_token[&token_id];
+                    print!("\x1b[1m{decoded}\x1b[22m");
+                    std::io::stdout().flush()?;
+                }
+            }
         }
         println!();
-
-        logits = transformer(&mut caches, newline_id, pos, model, &mut engine)?;
-        pos += 1;
-        num_processed_tokens += 1;
-
         let performance_time = performance_timer.elapsed().as_secs_f64();
 
-        println!(
-            "\x1b[90m{num_processed_tokens} {} processed by the transformer \
-            ({:.3} tok/s)\x1b[39m",
-            if num_processed_tokens == 1 {
-                "token"
-            } else {
-                "tokens"
-            },
-            (num_processed_tokens as f64) / performance_time
+        print_statistics(
+            performance_time,
+            num_prompted_tokens,
+            num_processed_tokens,
+            num_generated_tokens,
         );
     }
 
