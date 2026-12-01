@@ -45,6 +45,7 @@ struct Model {
     token_to_token_id: HashMap<String, usize>,
     token_id_to_token: HashMap<usize, String>,
     token_pair_to_rank: HashMap<(String, String), u32>, // TODO: u32 -> usize
+    eos_token_id: usize,
 
     num_e: usize,
     num_h: usize,
@@ -110,6 +111,7 @@ impl Model {
             token_to_token_id,
             token_id_to_token,
             token_pair_to_rank,
+            eos_token_id: config["eos_token_id"].as_u64().unwrap() as usize,
 
             num_e,
             num_h,
@@ -235,10 +237,6 @@ fn generate(
     model: &Model,
     temperature: f64,
 ) -> Result<(), Box<dyn Error>> {
-    let mut num_prompted_tokens = 0usize;
-    let mut num_processed_tokens = 0usize;
-    let mut num_generated_tokens = 0usize;
-
     let mut token_id = 0usize;
     let mut utf8_buffer: Vec<u8> = Vec::new();
     let mut engine = CpuEngine::serial();
@@ -252,14 +250,20 @@ fn generate(
         caches.push(cache)
     }
 
+    let mut num_prompted_tokens = 0usize;
+    let mut num_processed_tokens = 0usize;
+    let mut num_generated_tokens = 0usize;
+    let mut stop_reason = "stop generating because the context size is reached.";
+
     let performance_timer = Instant::now();
     for position in 0..model.n_ctx {
         if position < prompt_token_ids.len() {
             token_id = prompt_token_ids[position];
+            num_prompted_tokens += 1;
+
             let decoded = decode(&model.token_id_to_token[&token_id], &mut utf8_buffer);
             print!("\x1b[1;90m{decoded}\x1b[22;39m");
             std::io::stdout().flush()?;
-            num_prompted_tokens += 1;
         }
 
         let x = transformer(&mut caches, token_id, position, model, &mut engine)?;
@@ -267,15 +271,22 @@ fn generate(
 
         if position >= prompt_token_ids.len() - 1 {
             token_id = x.sample(temperature, 0.0, &mut engine)?;
-            let decoded = decode(&model.token_id_to_token[&token_id], &mut utf8_buffer);
-            print!("\x1b[1m{decoded}\x1b[22m");
-            std::io::stdout().flush()?;
             num_generated_tokens += 1;
+
+            if token_id == model.eos_token_id {
+                stop_reason = "Stop generating because end-of-string token is generated.";
+                break;
+            } else {
+                let decoded = decode(&model.token_id_to_token[&token_id], &mut utf8_buffer);
+                print!("\x1b[1m{decoded}\x1b[22m");
+                std::io::stdout().flush()?;
+            }
         }
     }
     println!();
     let performance_time = performance_timer.elapsed().as_secs_f64();
 
+    println!("\x1b[90m{stop_reason}\x1b[39m");
     print_statistics(
         performance_time,
         num_prompted_tokens,
