@@ -154,7 +154,7 @@ fn tokenize(input: String, model: &Model) -> Vec<usize> {
     )
 }
 
-fn _hex_token_to_byte(token: String) -> Option<u8> {
+fn hex_token_to_byte(token: String) -> Option<u8> {
     // No regex challenge :)
 
     let mut chars = token.chars();
@@ -186,37 +186,53 @@ fn _hex_token_to_byte(token: String) -> Option<u8> {
         && chars.next() == Some('>')
         && chars.next() == None
     {
-        Some(u8::from_str_radix(&token[2..4], 16).unwrap())
+        Some(u8::from_str_radix(&token[3..5], 16).unwrap())
     } else {
         None
     }
 }
 
 fn decode(encoded_text: &str, utf8_buffer: &mut Vec<u8>) -> String {
-    let mut buffer = utf8_buffer.clone();
-    buffer.extend(new_buffer);
-    utf8_buffer.clear();
+    match hex_token_to_byte(String::from(encoded_text)) {
+        Some(byte) => {
+            let mut buffer = utf8_buffer.clone();
+            buffer.push(byte);
+            utf8_buffer.clear();
 
-    let mut text = String::new();
-    loop {
-        match std::str::from_utf8(&buffer) {
-            Ok(valid) => {
-                text.push_str(valid);
-                return text;
-            }
-            Err(err) => {
-                let (valid, remaining) = buffer.split_at(err.valid_up_to());
-                let valid = std::str::from_utf8(valid).unwrap();
-                text.push_str(valid);
+            let mut text = String::new();
+            loop {
+                match std::str::from_utf8(&buffer) {
+                    Ok(valid) => {
+                        text.push_str(valid);
+                        return text;
+                    }
+                    Err(err) => {
+                        let (valid, remaining) = buffer.split_at(err.valid_up_to());
+                        let valid = std::str::from_utf8(valid).unwrap();
+                        text.push_str(valid);
 
-                if let Some(invalid_len) = err.error_len() {
-                    text.push(char::REPLACEMENT_CHARACTER);
-                    buffer = remaining[invalid_len..].to_vec();
-                } else {
-                    *utf8_buffer = remaining.to_vec();
-                    return text;
+                        if let Some(invalid_len) = err.error_len() {
+                            text.push(char::REPLACEMENT_CHARACTER);
+                            buffer = remaining[invalid_len..].to_vec();
+                        } else {
+                            *utf8_buffer = remaining.to_vec();
+                            return text;
+                        }
+                    }
                 }
             }
+        }
+        None => {
+            let mut text = String::new();
+
+            if !utf8_buffer.is_empty() {
+                text.push(char::REPLACEMENT_CHARACTER);
+            }
+            utf8_buffer.clear();
+
+            text.push_str(&encoded_text.replace("\u{2581}", " "));
+
+            text
         }
     }
 }
@@ -229,7 +245,7 @@ struct Cache {
 // TODO: share the stats ("n tokens generated" etc.) subroutine
 // with my gpt2 inference code.
 fn generate(model: &Model, temperature: f64, top_p: f32) -> Result<(), Box<dyn Error>> {
-    // TODO: utf8_buffer
+    let mut utf8_buffer = Vec::new();
 
     let mut engine = CpuEngine::serial();
 
@@ -284,7 +300,7 @@ fn generate(model: &Model, temperature: f64, top_p: f32) -> Result<(), Box<dyn E
                 num_prompted_tokens += 1;
 
                 // TODO: `decode` function
-                let decoded = &model.token_id_to_token[&token_id];
+                let decoded = decode(&model.token_id_to_token[&token_id], &mut utf8_buffer);
                 print!("\x1b[1;90m{decoded}\x1b[22;39m");
                 std::io::stdout().flush()?;
             };
@@ -300,7 +316,7 @@ fn generate(model: &Model, temperature: f64, top_p: f32) -> Result<(), Box<dyn E
                 if token_id == model.eos_token_id {
                     break;
                 } else {
-                    let decoded = &model.token_id_to_token[&token_id];
+                    let decoded = decode(&model.token_id_to_token[&token_id], &mut utf8_buffer);
                     print!("\x1b[1m{decoded}\x1b[22m");
                     std::io::stdout().flush()?;
                 }
