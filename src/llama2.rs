@@ -1,4 +1,4 @@
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::fs::File;
 use std::io::{BufReader, Write};
@@ -154,6 +154,73 @@ fn tokenize(input: String, model: &Model) -> Vec<usize> {
     )
 }
 
+fn _hex_token_to_byte(token: String) -> Option<u8> {
+    // No regex challenge :)
+
+    let mut chars = token.chars();
+
+    let hex_digits = HashSet::from([
+        Some('0'),
+        Some('1'),
+        Some('2'),
+        Some('3'),
+        Some('4'),
+        Some('5'),
+        Some('6'),
+        Some('7'),
+        Some('8'),
+        Some('9'),
+        Some('A'),
+        Some('B'),
+        Some('C'),
+        Some('D'),
+        Some('E'),
+        Some('F'),
+    ]);
+
+    if chars.next() == Some('<')
+        && chars.next() == Some('0')
+        && chars.next() == Some('x')
+        && hex_digits.contains(&chars.next())
+        && hex_digits.contains(&chars.next())
+        && chars.next() == Some('>')
+        && chars.next() == None
+    {
+        Some(u8::from_str_radix(&token[2..4], 16).unwrap())
+    } else {
+        None
+    }
+}
+
+fn decode(encoded_text: &str, utf8_buffer: &mut Vec<u8>) -> String {
+    let mut buffer = utf8_buffer.clone();
+    buffer.extend(new_buffer);
+    utf8_buffer.clear();
+
+    let mut text = String::new();
+    loop {
+        match std::str::from_utf8(&buffer) {
+            Ok(valid) => {
+                text.push_str(valid);
+                return text;
+            }
+            Err(err) => {
+                let (valid, remaining) = buffer.split_at(err.valid_up_to());
+                let valid = std::str::from_utf8(valid).unwrap();
+                text.push_str(valid);
+
+                if let Some(invalid_len) = err.error_len() {
+                    text.push(char::REPLACEMENT_CHARACTER);
+                    buffer = remaining[invalid_len..].to_vec();
+                } else {
+                    *utf8_buffer = remaining.to_vec();
+                    return text;
+                }
+            }
+        }
+    }
+}
+
 struct Cache {
     k: Tensor,
     v: Tensor,
@@ -164,7 +231,6 @@ struct Cache {
 fn generate(model: &Model, temperature: f64, top_p: f32) -> Result<(), Box<dyn Error>> {
     // TODO: utf8_buffer
 
-    let mut token_id = 0usize;
     let mut engine = CpuEngine::serial();
 
     let mut caches = Vec::new();
