@@ -25,7 +25,7 @@ pub fn run_llama2(
     config: &Value,
 ) -> Result<(), Box<dyn Error>> {
     let model = Model::from_files(model_dir, config)?;
-    generate(&model, temperature as f64, 0.0)?; // TODO: top_p
+    generate(&model, temperature as f64, top_p)?;
     Ok(())
 }
 

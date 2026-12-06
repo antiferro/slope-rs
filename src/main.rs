@@ -30,32 +30,68 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
+// <path/to/binary>
+//   [--temperature <temperature>]
+//   [--top-p <top-p>]
+//   <path/to/model> [<prompt>]
+
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
-    /*
-    if args.len() != 5 {
-        println!("GPT-2 Inference with tenferro");
-        println!(
-            "Usage: \x1b[1m{} gpt2|llama2 <path to model repository> <sampling temperature> [<your prompt>]\x1b[22m",
-            args[0]
-        );
-        println!("You may have to enclose 'your prompt' with quotes.");
-        return Ok(());
-    }
-    */
+    let mut i = 0;
 
-    let temperature = {
-        let temperature: f64 = args[2].parse()?;
+    let executable_name = args.get(i).unwrap();
+    i += 1;
+
+    let temperature: f64 = if args.get(i) == Some(&String::from("--temperature")) {
+        i += 1;
+
+        let temperature = args.get(i).unwrap().parse().unwrap();
+        i += 1;
+
         if temperature < 0.0 {
-            println!("Temperature must be ≥ 0.0.");
-            return Ok(());
+            panic!("Please try temperature ≥ 0.");
         }
+
         temperature
+    } else {
+        1.0
     };
 
-    let model_dir = Path::new(&args[1]);
+    let top_p: f32 = if args.get(i) == Some(&String::from("--top-p")) {
+        i += 1;
 
-    let top_p = 0.9;
+        let top_p = args.get(i).unwrap().parse().unwrap();
+        i += 1;
+
+        if top_p < 0.0 || top_p > 1.0 {
+            panic!("Please try 0 ≤ top-p ≤ 1.");
+        }
+
+        top_p
+    } else {
+        0.9
+    };
+
+    let model_dir = Path::new(args.get(i).unwrap());
+    i += 1;
+
+    let prompt = match args.get(i) {
+        Some(prompt) => {
+            i += 1;
+            Some(prompt)
+        }
+        None => None,
+    };
+
+    if i != args.len() {
+        println!("wrong length");
+    }
+
+    println!("{executable_name:?}");
+    println!("{temperature:?}");
+    println!("{top_p:?}");
+    println!("{model_dir:?}");
+    println!("{prompt:?}");
 
     let config: Value = {
         let path = model_dir.join("config.json");
@@ -67,10 +103,13 @@ fn main() -> Result<(), Box<dyn Error>> {
     let architecture = config.get("model_type").unwrap().as_str().unwrap();
     match architecture {
         "gpt2" => {
-            let prompt = &args[3];
+            let prompt = prompt.unwrap();
             run_gpt2(temperature, top_p, prompt, model_dir, &config)?;
         }
         "llama" => {
+            if prompt != None {
+                panic!("prompt should be blank!");
+            }
             run_llama2(temperature as f32, top_p, model_dir, &config)?;
         }
         architecture => panic!("unrecognized architecture {architecture}"),
