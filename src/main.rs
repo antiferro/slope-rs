@@ -68,7 +68,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     match architecture {
         "gpt2" => {
             let prompt = &args[3];
-            run_gpt2(temperature, prompt, model_dir, &config)?;
+            run_gpt2(temperature, top_p, prompt, model_dir, &config)?;
         }
         "llama" => {
             run_llama2(temperature as f32, top_p, model_dir, &config)?;

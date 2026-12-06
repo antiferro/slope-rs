@@ -16,10 +16,9 @@ use crate::statistics::print_statistics;
 use crate::tokenizer::{byte_pair_encode, read_tokenizer_json};
 
 // TODO: argument order
-// TODO: top_p
-// TODO: model_dir as Path
 pub fn run_gpt2(
     temperature: f64,
+    top_p: f32,
     prompt: &str,
     model_dir: &Path,
     config: &Value,
@@ -27,7 +26,7 @@ pub fn run_gpt2(
     // TODO: reduce `?`
     let model = Model::from_files(model_dir, config)?;
     let prompt_token_ids = tokenize(prompt, &model)?;
-    generate(prompt_token_ids, &model, temperature)?;
+    generate(prompt_token_ids, &model, temperature, top_p)?;
     Ok(())
 }
 
@@ -247,6 +246,7 @@ fn generate(
     prompt_token_ids: Vec<usize>,
     model: &Model,
     temperature: f64,
+    top_p: f32,
 ) -> Result<(), Box<dyn Error>> {
     let mut token_id = 0usize;
     let mut utf8_buffer: Vec<u8> = Vec::new();
@@ -281,7 +281,7 @@ fn generate(
         num_processed_tokens += 1;
 
         if position >= prompt_token_ids.len() - 1 {
-            token_id = x.sample(temperature, 0.0, &mut engine)?;
+            token_id = x.sample(temperature, top_p, &mut engine)?;
             num_generated_tokens += 1;
 
             if token_id == model.eos_token_id {
