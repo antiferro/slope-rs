@@ -54,12 +54,12 @@ pub fn byte_pair_encode(
     raw_tokens: Vec<String>,
     token_to_id: &HashMap<String, usize>, // I added & 2026-11-28
     ranks: &HashMap<(String, String), u32>, // I added & 2026-11-28
-) -> Vec<usize> {
-    let mut ids = Vec::new();
+) -> Vec<String> {
+    let mut tokens_ = Vec::new();
     for raw_token in raw_tokens.iter() {
         if token_to_id.contains_key(raw_token) {
             // `raw_token` is already a valid token.
-            ids.push(token_to_id[raw_token]);
+            tokens_.push(String::from(raw_token));
         } else {
             // `raw_token` is not a valid token.
             // Split `raw_token` and get valid tokens with the merge algorithm.
@@ -91,9 +91,9 @@ pub fn byte_pair_encode(
             }
 
             for token in tokens {
-                ids.push(token_to_id[&token]);
+                tokens_.push(token);
             }
         }
     }
-    ids
+    tokens_
 }

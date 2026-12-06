@@ -151,7 +151,12 @@ fn tokenize(prompt: &str, model: &Model) -> Result<Vec<usize>, Box<dyn Error>> {
 
     let chunks: Vec<String> = chunks.iter().map(|chunk| encode(chunk)).collect();
 
-    let token_ids = byte_pair_encode(chunks, &model.token_to_token_id, &model.token_pair_to_rank);
+    let tokens_ = byte_pair_encode(chunks, &model.token_to_token_id, &model.token_pair_to_rank);
+
+    let mut token_ids = Vec::new();
+    for token in tokens_ {
+        token_ids.push(model.token_to_token_id[&token]);
+    }
 
     if token_ids.is_empty() {
         return Err("Your prompt should not be empty.".into());
