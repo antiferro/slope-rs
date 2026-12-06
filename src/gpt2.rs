@@ -162,6 +162,14 @@ fn tokenize(prompt: &str, model: &Model) -> Result<Vec<usize>, Box<dyn Error>> {
     Ok(token_ids)
 }
 
+// Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ
+// Ġ                                                                             Ġ
+// Ġ I learned that what I personally used to call "GPT-2's unique encoding"     Ġ
+// Ġ is named "ByteLevel" encoding.                                              Ġ
+// Ġ https://huggingface.co/docs/tokenizers/v0.23.2/en/components#pre-tokenizers Ġ
+// Ġ                                                                             Ġ
+// Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ
+
 fn encode(text: &str) -> String {
     text.bytes()
         .map(|utf8_byte| {
