@@ -6,10 +6,10 @@ edition = "2024"
 rand = "0.10"
 serde = { version = "1.0", features = ["derive"] }
 serde_json = "1.0"
-tenferro-cpu = "0.12"
-tenferro-einsum = "0.12"
-tenferro-runtime = "0.12"
-tenferro-tensor = "0.12"
+tenferro-cpu = "0.13"
+tenferro-einsum = "0.13"
+tenferro-runtime = "0.13"
+tenferro-tensor = "0.13"
 
 safetenferro = { git = "https://github.com/krswm/safetenferro.git" }
 antiferro-pretty = { git = "https://github.com/krswm/antiferro-pretty.git" }
