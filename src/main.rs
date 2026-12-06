@@ -25,6 +25,10 @@ pub mod tokenizer;
 
 use crate::gpt2::run_gpt2;
 use crate::llama2::run_llama2;
+use serde_json::Value;
+use std::fs::File;
+use std::io::BufReader;
+use std::path::Path;
 
 fn main() -> Result<(), Box<dyn Error>> {
     let args: Vec<String> = std::env::args().collect();
@@ -41,7 +45,7 @@ fn main() -> Result<(), Box<dyn Error>> {
     */
 
     let temperature = {
-        let temperature: f64 = args[3].parse()?;
+        let temperature: f64 = args[2].parse()?;
         if temperature < 0.0 {
             println!("Temperature must be ≥ 0.0.");
             return Ok(());
@@ -49,20 +53,27 @@ fn main() -> Result<(), Box<dyn Error>> {
         temperature
     };
 
-    let model_dir = &args[2];
+    let model_dir = Path::new(&args[1]);
 
     let top_p = 0.9;
 
-    let architecture = &args[1];
-    match architecture.as_str() {
+    let config: Value = {
+        let path = model_dir.join("config.json");
+        let file = File::open(path)?;
+        let reader = BufReader::new(file);
+        serde_json::from_reader(reader)?
+    };
+
+    let architecture = config.get("model_type").unwrap().as_str().unwrap();
+    match architecture {
         "gpt2" => {
-            let prompt = &args[4];
-            run_gpt2(temperature, prompt, model_dir)?;
+            let prompt = &args[3];
+            run_gpt2(temperature, prompt, model_dir, &config)?;
         }
-        "llama2" => {
-            run_llama2(temperature as f32, top_p, model_dir)?;
+        "llama" => {
+            run_llama2(temperature as f32, top_p, model_dir, &config)?;
         }
-        &_ => panic!("unrecognized architecture"),
+        architecture => panic!("unrecognized architecture {architecture}"),
     }
 
     Ok(())

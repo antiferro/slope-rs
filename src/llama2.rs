@@ -18,8 +18,13 @@ use crate::tokenizer::{byte_pair_encode, read_tokenizer_json};
 
 // TODO: temperature: f64
 // TODO: model_dir as Path
-pub fn run_llama2(temperature: f32, top_p: f32, model_dir: &str) -> Result<(), Box<dyn Error>> {
-    let model = Model::from_files(Path::new(model_dir))?;
+pub fn run_llama2(
+    temperature: f32,
+    top_p: f32,
+    model_dir: &Path,
+    config: &Value,
+) -> Result<(), Box<dyn Error>> {
+    let model = Model::from_files(model_dir, config)?;
     generate(&model, temperature as f64, 0.0)?; // TODO: top_p
     Ok(())
 }
@@ -57,20 +62,13 @@ struct Model {
 }
 
 impl Model {
-    fn from_files(model_dir: &Path) -> Result<Self, Box<dyn Error>> {
+    fn from_files(model_dir: &Path, config: &Value) -> Result<Self, Box<dyn Error>> {
         let (token_to_token_id, token_id_to_token, token_pair_to_rank) =
             read_tokenizer_json(&model_dir.join("tokenizer.json"))?;
 
-        let config: HashMap<String, Value> = {
-            let path = model_dir.join("config.json");
-            let file = File::open(path)?;
-            let reader = BufReader::new(file);
-            serde_json::from_reader(reader)?
-        };
-
-        let num_e = config["hidden_size"].as_u64().unwrap() as usize;
-        let num_h = config["num_attention_heads"].as_u64().unwrap() as usize;
-        let num_k = config["num_key_value_heads"].as_u64().unwrap() as usize;
+        let num_e = config.get("hidden_size").unwrap().as_u64().unwrap() as usize;
+        let num_h = config.get("num_attention_heads").unwrap().as_u64().unwrap() as usize;
+        let num_k = config.get("num_key_value_heads").unwrap().as_u64().unwrap() as usize;
         let num_i = num_e / num_h;
 
         let tensors = {
@@ -80,7 +78,8 @@ impl Model {
 
         let layers = {
             let mut layers = Vec::new();
-            let num_hidden_layers = config["num_hidden_layers"].as_u64().unwrap() as usize;
+            let num_hidden_layers =
+                config.get("num_hidden_layers").unwrap().as_u64().unwrap() as usize;
             for i in 0..num_hidden_layers {
                 let layer = Layer {
                     input_layernorm: tensors[&format!("model.layers.{i}.input_layernorm.weight")]
@@ -112,15 +111,15 @@ impl Model {
             token_to_token_id,
             token_id_to_token,
             token_pair_to_rank,
-            eos_token_id: config["eos_token_id"].as_u64().unwrap() as usize,
+            eos_token_id: config.get("eos_token_id").unwrap().as_u64().unwrap() as usize,
 
             num_e,
             num_h,
             num_k,
             num_i,
 
-            rms_norm_eps: config["rms_norm_eps"].as_f64().unwrap(),
-            rope_theta: config["rope_theta"].as_f64().unwrap() as f32,
+            rms_norm_eps: config.get("rms_norm_eps").unwrap().as_f64().unwrap(),
+            rope_theta: config.get("rope_theta").unwrap().as_f64().unwrap() as f32,
 
             embed_tokens: tensors["model.embed_tokens.weight"].duplicate()?,
             layers,

@@ -18,9 +18,14 @@ use crate::tokenizer::{byte_pair_encode, read_tokenizer_json};
 // TODO: argument order
 // TODO: top_p
 // TODO: model_dir as Path
-pub fn run_gpt2(temperature: f64, prompt: &str, model_dir: &str) -> Result<(), Box<dyn Error>> {
+pub fn run_gpt2(
+    temperature: f64,
+    prompt: &str,
+    model_dir: &Path,
+    config: &Value,
+) -> Result<(), Box<dyn Error>> {
     // TODO: reduce `?`
-    let model = Model::from_files(Path::new(model_dir))?;
+    let model = Model::from_files(model_dir, config)?;
     let prompt_token_ids = tokenize(prompt, &model)?;
     generate(prompt_token_ids, &model, temperature)?;
     Ok(())
@@ -62,19 +67,12 @@ struct Model {
 }
 
 impl Model {
-    fn from_files(model_dir: &Path) -> Result<Self, Box<dyn Error>> {
+    fn from_files(model_dir: &Path, config: &Value) -> Result<Self, Box<dyn Error>> {
         let (token_to_token_id, token_id_to_token, token_pair_to_rank) =
             read_tokenizer_json(&model_dir.join("tokenizer.json"))?;
 
-        let config: HashMap<String, Value> = {
-            let path = model_dir.join("config.json");
-            let file = File::open(path)?;
-            let reader = BufReader::new(file);
-            serde_json::from_reader(reader)?
-        };
-
-        let num_e = config["n_embd"].as_u64().unwrap() as usize;
-        let num_h = config["n_head"].as_u64().unwrap() as usize;
+        let num_e = config.get("n_embd").unwrap().as_u64().unwrap() as usize;
+        let num_h = config.get("n_head").unwrap().as_u64().unwrap() as usize;
         let num_i = num_e / num_h;
 
         let tensors = {
@@ -84,7 +82,7 @@ impl Model {
 
         let layers = {
             let mut layers = Vec::new();
-            let n_layer = config["n_layer"].as_u64().unwrap() as usize;
+            let n_layer = config.get("n_layer").unwrap().as_u64().unwrap() as usize;
             for i in 0..n_layer {
                 let layer = Layer {
                     ln_1_weight: tensors[&format!("h.{i}.ln_1.weight")].duplicate()?,
@@ -111,14 +109,14 @@ impl Model {
             token_to_token_id,
             token_id_to_token,
             token_pair_to_rank,
-            eos_token_id: config["eos_token_id"].as_u64().unwrap() as usize,
+            eos_token_id: config.get("eos_token_id").unwrap().as_u64().unwrap() as usize,
 
             num_e,
             num_h,
             num_i,
 
-            n_ctx: config["n_ctx"].as_u64().unwrap() as usize,
-            layer_norm_epsilon: config["layer_norm_epsilon"].as_f64().unwrap(),
+            n_ctx: config.get("n_ctx").unwrap().as_u64().unwrap() as usize,
+            layer_norm_epsilon: config.get("layer_norm_epsilon").unwrap().as_f64().unwrap(),
 
             wte_weight: tensors["wte.weight"].duplicate()?,
             wpe_weight: tensors["wpe.weight"].duplicate()?,
