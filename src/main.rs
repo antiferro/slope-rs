@@ -29,6 +29,15 @@ use serde_json::Value;
 
 use crate::tokenizer::Tokenizer;
 
+// I've avoided learning about Rust lifetime...
+//  I'll change that!
+struct Arguments<'a> {
+    temperature: f64,
+    top_p: f32,
+    model_dir: &'a Path,
+    prompt: Option<&'a String>,
+}
+
 // <path/to/binary>
 //   [--temperature <temperature>]
 //   [--top-p <top-p>]
@@ -92,26 +101,46 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("{model_dir:?}");
     println!("{prompt:?}");
 
+    let arguments = Arguments {
+        temperature,
+        top_p,
+        model_dir,
+        prompt,
+    };
+
     let config: Value = {
-        let path = model_dir.join("config.json");
+        let path = arguments.model_dir.join("config.json");
         let file = File::open(path)?;
         let reader = BufReader::new(file);
         serde_json::from_reader(reader)?
     };
 
-    let tokenizer = Tokenizer::from_tokenizer_json(&model_dir.join("tokenizer.json"))?;
+    let tokenizer = Tokenizer::from_tokenizer_json(&arguments.model_dir.join("tokenizer.json"))?;
 
     let architecture = config.get("model_type").unwrap().as_str().unwrap();
     match architecture {
         "gpt2" => {
-            let prompt = prompt.unwrap();
-            crate::gpt2::run(temperature, top_p, prompt, model_dir, &config, &tokenizer)?;
+            let prompt = arguments.prompt.unwrap();
+            crate::gpt2::run(
+                arguments.temperature,
+                arguments.top_p,
+                prompt,
+                arguments.model_dir,
+                &config,
+                &tokenizer,
+            )?;
         }
         "llama" => {
             if prompt.is_some() {
                 panic!("prompt should be blank!");
             }
-            crate::llama::run(temperature, top_p, model_dir, &config, &tokenizer)?;
+            crate::llama::run(
+                arguments.temperature,
+                arguments.top_p,
+                arguments.model_dir,
+                &config,
+                &tokenizer,
+            )?;
         }
         architecture => panic!("unrecognized architecture {architecture}"),
     }
