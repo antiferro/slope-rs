@@ -63,7 +63,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         let top_p = args.get(i).unwrap().parse().unwrap();
         i += 1;
 
-        if top_p < 0.0 || top_p > 1.0 {
+        if !(0.0..=1.0).contains(&top_p) {
             panic!("Please try 0 ≤ top-p ≤ 1.");
         }
 
@@ -107,7 +107,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             run_gpt2(temperature, top_p, prompt, model_dir, &config)?;
         }
         "llama" => {
-            if prompt != None {
+            if prompt.is_some() {
                 panic!("prompt should be blank!");
             }
             run_llama2(temperature as f32, top_p, model_dir, &config)?;

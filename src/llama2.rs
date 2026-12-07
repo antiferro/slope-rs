@@ -1,7 +1,6 @@
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
-use std::fs::File;
-use std::io::{BufReader, Write};
+use std::io::Write;
 use std::iter::zip;
 use std::path::Path;
 use std::time::Instant;
@@ -199,7 +198,7 @@ fn hex_token_to_byte(token: String) -> Option<u8> {
         && hex_digits.contains(&chars.next())
         && hex_digits.contains(&chars.next())
         && chars.next() == Some('>')
-        && chars.next() == None
+        && chars.next().is_none()
     {
         Some(u8::from_str_radix(&token[3..5], 16).unwrap())
     } else {
@@ -294,7 +293,7 @@ fn generate(model: &Model, temperature: f64, top_p: f32) -> Result<(), Box<dyn E
             ids.extend_from_slice(&tokenize(String::from("<|user|>"), model)[..]);
         }
         ids.push(newline_id);
-        ids.extend_from_slice(&tokenize(String::from(prompt), model)[..]);
+        ids.extend_from_slice(&tokenize(prompt, model)[..]);
         ids.push(model.eos_token_id);
         ids.push(newline_id);
         ids.extend_from_slice(&tokenize(String::from("<|assistant|>"), model)[..]);

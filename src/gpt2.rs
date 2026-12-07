@@ -1,7 +1,6 @@
 use std::collections::HashMap;
 use std::error::Error;
-use std::fs::File;
-use std::io::{BufReader, Write};
+use std::io::Write;
 use std::iter::zip;
 use std::path::Path;
 use std::time::Instant;

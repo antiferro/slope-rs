@@ -59,7 +59,7 @@ pub fn byte_pair_encode(
     for chunk in chunks {
         if token_to_token_id.contains_key(&chunk) {
             // `chunk` is already a valid token.
-            tokens_.push(String::from(chunk));
+            tokens_.push(chunk);
         } else {
             // `chunk` is not a valid token.
             // Split `chunk` and get valid tokens with the merge algorithm.
