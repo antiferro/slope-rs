@@ -14,7 +14,7 @@ use crate::statistics::print_statistics;
 use crate::tokenizer::Tokenizer;
 
 // TODO: argument order
-pub fn run_gpt2(
+pub fn run(
     temperature: f64,
     top_p: f32,
     prompt: &str,

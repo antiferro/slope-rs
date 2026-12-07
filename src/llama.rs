@@ -15,7 +15,7 @@ use crate::sampler::Sampler;
 use crate::statistics::print_statistics;
 use crate::tokenizer::Tokenizer;
 
-pub fn run_llama2(
+pub fn run(
     temperature: f64,
     top_p: f32,
     model_dir: &Path,
