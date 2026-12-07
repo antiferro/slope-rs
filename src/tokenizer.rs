@@ -9,7 +9,7 @@ use serde_json::Value;
 pub struct Tokenizer {
     pub token_to_token_id: HashMap<String, usize>,
     pub token_id_to_token: HashMap<usize, String>,
-    pub token_pair_to_rank: HashMap<(String, String), u32>,
+    merge_to_rank: HashMap<String, usize>,
 }
 
 impl Tokenizer {
@@ -32,72 +32,68 @@ impl Tokenizer {
             .map(|(id, token)| (*token, id.clone()))
             .collect();
 
-        let ranks = {
-            let mut ranks = HashMap::new();
+        let merge_to_rank = {
+            let mut merge_to_rank = HashMap::new();
             let merges: Vec<String> =
                 serde_json::from_value(tokenizer_json_model_merges.clone()).unwrap();
             for (rank, line) in merges.into_iter().enumerate() {
-                let mut split = line.split(" ");
-                let token1 = split.next().unwrap().to_string();
-                let token2 = split.next().unwrap().to_string();
-                ranks.insert((token1, token2), rank as u32);
+                merge_to_rank.insert(line, rank);
             }
-            ranks
+            merge_to_rank
         };
 
         let tokenizer = Self {
             token_to_token_id,
             token_id_to_token,
-            token_pair_to_rank: ranks,
+            merge_to_rank,
         };
         Ok(tokenizer)
     }
-}
 
-pub fn byte_pair_encode(
-    chunks: Vec<String>,
-    token_to_token_id: &HashMap<String, usize>,
-    ranks: &HashMap<(String, String), u32>,
-) -> Vec<String> {
-    let mut tokens_ = Vec::new();
-    for chunk in chunks {
-        if token_to_token_id.contains_key(&chunk) {
-            // `chunk` is already a valid token.
-            tokens_.push(chunk);
-        } else {
-            // `chunk` is not a valid token.
-            // Split `chunk` and get valid tokens with the merge algorithm.
-            let mut tokens: Vec<String> = chunk.chars().map(|x| x.to_string()).collect();
-            while tokens.len() >= 2 {
-                let pairs = {
-                    let mut pairs = Vec::with_capacity(tokens.len() - 1);
-                    for i_char in 0..tokens.len() - 1 {
-                        let token0 = tokens[i_char].clone();
-                        let token1 = tokens[i_char + 1].clone();
-                        pairs.push((token0, token1));
+    pub fn byte_pair_encode(&self, chunks: Vec<String>) -> Vec<String> {
+        let mut tokens_ = Vec::new();
+        for chunk in chunks {
+            if self.token_to_token_id.contains_key(&chunk) {
+                // `chunk` is already a valid token.
+                tokens_.push(chunk);
+            } else {
+                // `chunk` is not a valid token.
+                // Split `chunk` and get valid tokens with the merge algorithm.
+                let mut tokens: Vec<String> = chunk.chars().map(|x| x.to_string()).collect();
+                while tokens.len() >= 2 {
+                    let pairs = {
+                        let mut pairs = Vec::with_capacity(tokens.len() - 1);
+                        for i_char in 0..tokens.len() - 1 {
+                            let token0 = tokens[i_char].clone();
+                            let token1 = tokens[i_char + 1].clone();
+                            pairs.push(format!("{token0} {token1}"));
+                        }
+                        pairs
+                    };
+                    let mut best_rank = usize::MAX;
+                    let mut best_i_pair = usize::MAX;
+                    for (i_pair, pair) in pairs.iter().enumerate() {
+                        if self.merge_to_rank.contains_key(pair)
+                            && self.merge_to_rank[pair] < best_rank
+                        {
+                            best_rank = self.merge_to_rank[pair];
+                            best_i_pair = i_pair;
+                        }
                     }
-                    pairs
-                };
-                let mut best_rank = u32::MAX;
-                let mut best_i_pair = usize::MAX;
-                for (i_pair, pair) in pairs.iter().enumerate() {
-                    if ranks.contains_key(pair) && ranks[pair] < best_rank {
-                        best_rank = ranks[pair];
-                        best_i_pair = i_pair;
+                    if best_i_pair == usize::MAX {
+                        break;
                     }
-                }
-                if best_i_pair == usize::MAX {
-                    break;
+
+                    tokens[best_i_pair] =
+                        format!("{}{}", tokens[best_i_pair], tokens[best_i_pair + 1]);
+                    tokens.remove(best_i_pair + 1);
                 }
 
-                tokens[best_i_pair] = format!("{}{}", tokens[best_i_pair], tokens[best_i_pair + 1]);
-                tokens.remove(best_i_pair + 1);
-            }
-
-            for token in tokens {
-                tokens_.push(token);
+                for token in tokens {
+                    tokens_.push(token);
+                }
             }
         }
+        tokens_
     }
-    tokens_
 }

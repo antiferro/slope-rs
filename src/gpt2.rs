@@ -11,7 +11,7 @@ use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
 use crate::sampler::Sampler;
 use crate::statistics::print_statistics;
-use crate::tokenizer::{Tokenizer, byte_pair_encode};
+use crate::tokenizer::Tokenizer;
 
 // TODO: argument order
 pub fn run_gpt2(
@@ -142,11 +142,7 @@ fn tokenize(
 
     let chunks: Vec<String> = chunks.iter().map(|chunk| encode(chunk)).collect();
 
-    let tokens_ = byte_pair_encode(
-        chunks,
-        &tokenizer.token_to_token_id,
-        &tokenizer.token_pair_to_rank,
-    );
+    let tokens_ = tokenizer.byte_pair_encode(chunks);
 
     let mut token_ids = Vec::new();
     for token in tokens_ {

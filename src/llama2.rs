@@ -13,7 +13,7 @@ use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
 use crate::sampler::Sampler;
 use crate::statistics::print_statistics;
-use crate::tokenizer::{Tokenizer, byte_pair_encode};
+use crate::tokenizer::Tokenizer;
 
 pub fn run_llama2(
     temperature: f64,
@@ -149,11 +149,7 @@ fn tokenize(input: String, tokenizer: &Tokenizer) -> Vec<usize> {
 
     println!("{raw_tokens:?}");
 
-    let tokens_ = byte_pair_encode(
-        raw_tokens,
-        &tokenizer.token_to_token_id,
-        &tokenizer.token_pair_to_rank,
-    );
+    let tokens_ = tokenizer.byte_pair_encode(raw_tokens);
 
     let mut ids = Vec::new();
     for token in tokens_ {
