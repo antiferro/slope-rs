@@ -15,16 +15,14 @@ use crate::sampler::Sampler;
 use crate::statistics::print_statistics;
 use crate::tokenizer::{byte_pair_encode, read_tokenizer_json};
 
-// TODO: temperature: f64
-// TODO: model_dir as Path
 pub fn run_llama2(
-    temperature: f32,
+    temperature: f64,
     top_p: f32,
     model_dir: &Path,
     config: &Value,
 ) -> Result<(), Box<dyn Error>> {
     let model = Model::from_files(model_dir, config)?;
-    generate(&model, temperature as f64, top_p)?;
+    generate(&model, temperature, top_p)?;
     Ok(())
 }
 

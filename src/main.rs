@@ -110,7 +110,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             if prompt.is_some() {
                 panic!("prompt should be blank!");
             }
-            run_llama2(temperature as f32, top_p, model_dir, &config)?;
+            run_llama2(temperature, top_p, model_dir, &config)?;
         }
         architecture => panic!("unrecognized architecture {architecture}"),
     }
