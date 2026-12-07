@@ -1,4 +1,4 @@
-// GPT-2 Inference with tenferro
+// LLM inference engine build on tenferro
 // Copyright (C) 2026  Kurosawa Mutsumi
 //
 // This program is free software: you can redistribute it and/or modify
