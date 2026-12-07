@@ -132,13 +132,27 @@ fn tokenize(input: String, model: &Model) -> Vec<usize> {
         return Vec::new();
     }
 
-    // TODO: Make it correct! For example: input "a  b" -> wrong result.
-
     let mut raw_tokens = Vec::new();
-    for (i, word) in input.split(' ').enumerate() {
-        let raw_token = if i == 0 { word } else { &format!(" {word}") };
-        let raw_token = raw_token.replace(" ", "\u{2581}");
-        raw_tokens.push(raw_token);
+    let mut prev_is_space = true;
+    let mut tmp_token = String::new();
+    for c in input.chars() {
+        match c {
+            ' ' => {
+                if !prev_is_space {
+                    raw_tokens.push(tmp_token);
+                    tmp_token = String::new();
+                };
+                tmp_token.push('\u{2581}');
+                prev_is_space = true;
+            }
+            c => {
+                tmp_token.push(c);
+                prev_is_space = false;
+            }
+        }
+    }
+    if !tmp_token.is_empty() {
+        raw_tokens.push(tmp_token);
     }
 
     println!("{raw_tokens:?}");
