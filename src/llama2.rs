@@ -1,4 +1,4 @@
-use std::collections::{HashMap, HashSet};
+use std::collections::HashSet;
 use std::error::Error;
 use std::io::Write;
 use std::iter::zip;
@@ -13,16 +13,17 @@ use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
 use crate::sampler::Sampler;
 use crate::statistics::print_statistics;
-use crate::tokenizer::{byte_pair_encode, read_tokenizer_json};
+use crate::tokenizer::{Tokenizer, byte_pair_encode};
 
 pub fn run_llama2(
     temperature: f64,
     top_p: f32,
     model_dir: &Path,
     config: &Value,
+    tokenizer: &Tokenizer,
 ) -> Result<(), Box<dyn Error>> {
     let model = Model::from_files(model_dir, config)?;
-    generate(&model, temperature, top_p)?;
+    generate(tokenizer, &model, temperature, top_p)?;
     Ok(())
 }
 
@@ -39,9 +40,6 @@ struct Layer {
 }
 
 struct Model {
-    token_to_token_id: HashMap<String, usize>,
-    token_id_to_token: HashMap<usize, String>,
-    token_pair_to_rank: HashMap<(String, String), u32>, // TODO u32 -> usize
     eos_token_id: usize,
 
     num_e: usize,
@@ -60,9 +58,6 @@ struct Model {
 
 impl Model {
     fn from_files(model_dir: &Path, config: &Value) -> Result<Self, Box<dyn Error>> {
-        let (token_to_token_id, token_id_to_token, token_pair_to_rank) =
-            read_tokenizer_json(&model_dir.join("tokenizer.json"))?;
-
         let num_e = config.get("hidden_size").unwrap().as_u64().unwrap() as usize;
         let num_h = config.get("num_attention_heads").unwrap().as_u64().unwrap() as usize;
         let num_k = config.get("num_key_value_heads").unwrap().as_u64().unwrap() as usize;
@@ -105,9 +100,6 @@ impl Model {
         };
 
         let model = Self {
-            token_to_token_id,
-            token_id_to_token,
-            token_pair_to_rank,
             eos_token_id: config.get("eos_token_id").unwrap().as_u64().unwrap() as usize,
 
             num_e,
@@ -127,7 +119,7 @@ impl Model {
     }
 }
 
-fn tokenize(input: String, model: &Model) -> Vec<usize> {
+fn tokenize(input: String, tokenizer: &Tokenizer) -> Vec<usize> {
     if input.is_empty() {
         return Vec::new();
     }
@@ -159,20 +151,20 @@ fn tokenize(input: String, model: &Model) -> Vec<usize> {
 
     let tokens_ = byte_pair_encode(
         raw_tokens,
-        &model.token_to_token_id,
-        &model.token_pair_to_rank,
+        &tokenizer.token_to_token_id,
+        &tokenizer.token_pair_to_rank,
     );
 
     let mut ids = Vec::new();
     for token in tokens_ {
-        match model.token_to_token_id.get(&token) {
+        match tokenizer.token_to_token_id.get(&token) {
             Some(token_id) => {
                 ids.push(*token_id);
             }
             None => {
                 for byte in token.bytes() {
                     // Fallback to hex.
-                    ids.push(model.token_to_token_id[&format!("<0x{byte:02X}>")]);
+                    ids.push(tokenizer.token_to_token_id[&format!("<0x{byte:02X}>")]);
                 }
             }
         }
@@ -268,9 +260,12 @@ struct Cache {
     v: Tensor,
 }
 
-// TODO: share the stats ("n tokens generated" etc.) subroutine
-// with my gpt2 inference code.
-fn generate(model: &Model, temperature: f64, top_p: f32) -> Result<(), Box<dyn Error>> {
+fn generate(
+    tokenizer: &Tokenizer,
+    model: &Model,
+    temperature: f64,
+    top_p: f32,
+) -> Result<(), Box<dyn Error>> {
     let mut utf8_buffer = Vec::new();
 
     let mut engine = CpuEngine::serial();
@@ -294,21 +289,21 @@ fn generate(model: &Model, temperature: f64, top_p: f32) -> Result<(), Box<dyn E
         prompt.pop(); // Remove new line at the end of the string.
         println!("{prompt:?}");
 
-        let newline_id = model.token_to_token_id["<0x0A>"];
+        let newline_id = tokenizer.token_to_token_id["<0x0A>"];
 
         let mut ids = Vec::<usize>::new();
         if first {
-            ids.extend_from_slice(&tokenize(String::from(" <|user|>"), model)[..]);
+            ids.extend_from_slice(&tokenize(String::from(" <|user|>"), tokenizer)[..]);
             first = false;
         } else {
             ids.push(newline_id);
-            ids.extend_from_slice(&tokenize(String::from("<|user|>"), model)[..]);
+            ids.extend_from_slice(&tokenize(String::from("<|user|>"), tokenizer)[..]);
         }
         ids.push(newline_id);
-        ids.extend_from_slice(&tokenize(prompt, model)[..]);
+        ids.extend_from_slice(&tokenize(prompt, tokenizer)[..]);
         ids.push(model.eos_token_id);
         ids.push(newline_id);
-        ids.extend_from_slice(&tokenize(String::from("<|assistant|>"), model)[..]);
+        ids.extend_from_slice(&tokenize(String::from("<|assistant|>"), tokenizer)[..]);
         ids.push(newline_id);
 
         let mut token_id = 0usize;
@@ -326,7 +321,7 @@ fn generate(model: &Model, temperature: f64, top_p: f32) -> Result<(), Box<dyn E
                 num_prompted_tokens += 1;
 
                 // TODO: `decode` function
-                let decoded = decode(&model.token_id_to_token[&token_id], &mut utf8_buffer);
+                let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut utf8_buffer);
                 print!("\x1b[1;90m{decoded}\x1b[22;39m");
                 std::io::stdout().flush()?;
             };
@@ -342,7 +337,7 @@ fn generate(model: &Model, temperature: f64, top_p: f32) -> Result<(), Box<dyn E
                 if token_id == model.eos_token_id {
                     break;
                 } else {
-                    let decoded = decode(&model.token_id_to_token[&token_id], &mut utf8_buffer);
+                    let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut utf8_buffer);
                     print!("\x1b[1m{decoded}\x1b[22m");
                     std::io::stdout().flush()?;
                 }

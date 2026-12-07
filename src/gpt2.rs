@@ -1,4 +1,3 @@
-use std::collections::HashMap;
 use std::error::Error;
 use std::io::Write;
 use std::iter::zip;
@@ -12,7 +11,7 @@ use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
 use crate::sampler::Sampler;
 use crate::statistics::print_statistics;
-use crate::tokenizer::{byte_pair_encode, read_tokenizer_json};
+use crate::tokenizer::{Tokenizer, byte_pair_encode};
 
 // TODO: argument order
 pub fn run_gpt2(
@@ -21,11 +20,12 @@ pub fn run_gpt2(
     prompt: &str,
     model_dir: &Path,
     config: &Value,
+    tokenizer: &Tokenizer,
 ) -> Result<(), Box<dyn Error>> {
     // TODO: reduce `?`
     let model = Model::from_files(model_dir, config)?;
-    let prompt_token_ids = tokenize(prompt, &model)?;
-    generate(prompt_token_ids, &model, temperature, top_p)?;
+    let prompt_token_ids = tokenize(prompt, tokenizer, &model)?;
+    generate(prompt_token_ids, tokenizer, &model, temperature, top_p)?;
     Ok(())
 }
 
@@ -45,9 +45,6 @@ struct Layer {
 }
 
 struct Model {
-    token_to_token_id: HashMap<String, usize>,
-    token_id_to_token: HashMap<usize, String>,
-    token_pair_to_rank: HashMap<(String, String), u32>, // TODO: u32 -> usize
     eos_token_id: usize,
 
     num_e: usize,
@@ -66,9 +63,6 @@ struct Model {
 
 impl Model {
     fn from_files(model_dir: &Path, config: &Value) -> Result<Self, Box<dyn Error>> {
-        let (token_to_token_id, token_id_to_token, token_pair_to_rank) =
-            read_tokenizer_json(&model_dir.join("tokenizer.json"))?;
-
         let num_e = config.get("n_embd").unwrap().as_u64().unwrap() as usize;
         let num_h = config.get("n_head").unwrap().as_u64().unwrap() as usize;
         let num_i = num_e / num_h;
@@ -104,9 +98,6 @@ impl Model {
         };
 
         let model = Self {
-            token_to_token_id,
-            token_id_to_token,
-            token_pair_to_rank,
             eos_token_id: config.get("eos_token_id").unwrap().as_u64().unwrap() as usize,
 
             num_e,
@@ -126,7 +117,11 @@ impl Model {
     }
 }
 
-fn tokenize(prompt: &str, model: &Model) -> Result<Vec<usize>, Box<dyn Error>> {
+fn tokenize(
+    prompt: &str,
+    tokenizer: &Tokenizer,
+    model: &Model,
+) -> Result<Vec<usize>, Box<dyn Error>> {
     // Split `input` by "\n" and " " and get `chunks`.
     // "\n" is a `chunk` by itself.
     // " " is attached to the next word.
@@ -147,11 +142,15 @@ fn tokenize(prompt: &str, model: &Model) -> Result<Vec<usize>, Box<dyn Error>> {
 
     let chunks: Vec<String> = chunks.iter().map(|chunk| encode(chunk)).collect();
 
-    let tokens_ = byte_pair_encode(chunks, &model.token_to_token_id, &model.token_pair_to_rank);
+    let tokens_ = byte_pair_encode(
+        chunks,
+        &tokenizer.token_to_token_id,
+        &tokenizer.token_pair_to_rank,
+    );
 
     let mut token_ids = Vec::new();
     for token in tokens_ {
-        token_ids.push(model.token_to_token_id[&token]);
+        token_ids.push(tokenizer.token_to_token_id[&token]);
     }
 
     if token_ids.is_empty() {
@@ -243,6 +242,7 @@ struct Cache {
 
 fn generate(
     prompt_token_ids: Vec<usize>,
+    tokenizer: &Tokenizer,
     model: &Model,
     temperature: f64,
     top_p: f32,
@@ -271,7 +271,7 @@ fn generate(
             token_id = prompt_token_ids[position];
             num_prompted_tokens += 1;
 
-            let decoded = decode(&model.token_id_to_token[&token_id], &mut utf8_buffer);
+            let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut utf8_buffer);
             print!("\x1b[1;90m{decoded}\x1b[22;39m");
             std::io::stdout().flush()?;
         }
@@ -287,7 +287,7 @@ fn generate(
                 stop_reason = "Stop generating because end-of-string token is generated.";
                 break;
             } else {
-                let decoded = decode(&model.token_id_to_token[&token_id], &mut utf8_buffer);
+                let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut utf8_buffer);
                 print!("\x1b[1m{decoded}\x1b[22m");
                 std::io::stdout().flush()?;
             }

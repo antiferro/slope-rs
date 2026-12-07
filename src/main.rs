@@ -30,6 +30,8 @@ use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 
+use crate::tokenizer::Tokenizer;
+
 // <path/to/binary>
 //   [--temperature <temperature>]
 //   [--top-p <top-p>]
@@ -100,17 +102,19 @@ fn main() -> Result<(), Box<dyn Error>> {
         serde_json::from_reader(reader)?
     };
 
+    let tokenizer = Tokenizer::from_tokenizer_json(&model_dir.join("tokenizer.json"))?;
+
     let architecture = config.get("model_type").unwrap().as_str().unwrap();
     match architecture {
         "gpt2" => {
             let prompt = prompt.unwrap();
-            run_gpt2(temperature, top_p, prompt, model_dir, &config)?;
+            run_gpt2(temperature, top_p, prompt, model_dir, &config, &tokenizer)?;
         }
         "llama" => {
             if prompt.is_some() {
                 panic!("prompt should be blank!");
             }
-            run_llama2(temperature, top_p, model_dir, &config)?;
+            run_llama2(temperature, top_p, model_dir, &config, &tokenizer)?;
         }
         architecture => panic!("unrecognized architecture {architecture}"),
     }
