@@ -33,7 +33,7 @@ use crate::tokenizer::Tokenizer;
 
 pub fn run(
     temperature: f64,
-    top_p: f32,
+    top_p: f64,
     model_dir: &Path,
     config: &Value,
     tokenizer: &Tokenizer,
@@ -276,7 +276,7 @@ fn generate(
     tokenizer: &Tokenizer,
     model: &Model,
     temperature: f64,
-    top_p: f32,
+    top_p: f64,
 ) -> Result<(), Box<dyn Error>> {
     let mut utf8_buffer = Vec::new();
 
@@ -343,7 +343,7 @@ fn generate(
             pos += 1;
 
             if position_sub >= ids.len() - 1 {
-                token_id = x.sample(temperature, top_p, &mut engine)?;
+                token_id = x.sample_next_token_id(temperature, top_p, &mut engine);
                 num_generated_tokens += 1;
 
                 if token_id == model.eos_token_id {

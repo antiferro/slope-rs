@@ -15,44 +15,34 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use tenferro_runtime::{CoreOps, Engine, Tensor};
-use tenferro_tensor::Error;
 
 pub trait Sampler {
-    fn sample(
-        &self,
-        temperature: f64,
-        top_p: f32,
-        engine: &mut dyn Engine,
-    ) -> Result<usize, Box<Error>>;
+    fn sample_next_token_id(&self, temperature: f64, top_p: f64, engine: &mut dyn Engine) -> usize;
 }
 
 impl Sampler for Tensor {
-    fn sample(
-        &self,
-        temperature: f64,
-        top_p: f32,
-        engine: &mut dyn Engine,
-    ) -> Result<usize, Box<Error>> {
+    fn sample_next_token_id(&self, temperature: f64, top_p: f64, engine: &mut dyn Engine) -> usize {
         if temperature == 0.0 {
             // Argmax
             let (id, _) = self
-                .as_slice::<f32>()?
+                .as_slice::<f32>()
+                .unwrap()
                 .iter()
                 .enumerate()
                 .max_by(|(_, a), (_, b)| a.total_cmp(b))
                 .unwrap();
 
-            Ok(id)
+            id
         } else {
-            let x = self.scale_real(1.0 / temperature, engine)?; // [num_v]
-            let x = x.softmax(0, engine)?; // [num_v]
+            let x = self.scale_real(1.0 / temperature, engine).unwrap(); // [num_v]
+            let x = x.softmax(0, engine).unwrap(); // [num_v]
 
-            let mut probs: Vec<_> = x.as_slice::<f32>()?.iter().enumerate().collect();
+            let mut probs: Vec<_> = x.as_slice::<f32>().unwrap().iter().enumerate().collect();
 
             probs.sort_by(|(_, a), (_, b)| b.total_cmp(a));
 
             let mut rand_prob = rand::random_range(0.0f32..1.0f32);
-            rand_prob *= top_p;
+            rand_prob *= top_p as f32;
             let mut id = 10000usize;
             let mut total_prob = 0.0f32;
             for (x_id, prob) in probs.iter() {
@@ -63,7 +53,7 @@ impl Sampler for Tensor {
                 }
             }
 
-            Ok(id)
+            id
         }
     }
 }

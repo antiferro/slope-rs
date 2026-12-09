@@ -33,7 +33,7 @@ use crate::tokenizer::Tokenizer;
 //  I'll change that!
 struct Arguments<'a> {
     temperature: f64,
-    top_p: f32,
+    top_p: f64,
     model_dir: &'a Path,
     prompt: Option<&'a String>,
 }
@@ -65,7 +65,7 @@ fn main() -> Result<(), Box<dyn Error>> {
         1.0
     };
 
-    let top_p: f32 = if args.get(i) == Some(&String::from("--top-p")) {
+    let top_p: f64 = if args.get(i) == Some(&String::from("--top-p")) {
         i += 1;
 
         let top_p = args.get(i).unwrap().parse().unwrap();
