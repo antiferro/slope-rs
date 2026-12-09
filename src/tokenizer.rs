@@ -86,20 +86,22 @@ impl Tokenizer {
                         }
                         pairs
                     };
+
                     let mut best_rank = usize::MAX;
-                    let mut best_i_pair = usize::MAX;
+                    let mut best_i_pair = None;
                     for (i_pair, pair) in pairs.iter().enumerate() {
-                        if self.merge_to_rank.contains_key(pair)
-                            && self.merge_to_rank[pair] < best_rank
+                        if let Some(rank) = self.merge_to_rank.get(pair)
+                            && *rank < best_rank
                         {
-                            best_rank = self.merge_to_rank[pair];
-                            best_i_pair = i_pair;
+                            best_rank = *rank;
+                            best_i_pair = Some(i_pair);
                         }
                     }
-                    if best_i_pair == usize::MAX {
+                    if best_i_pair.is_none() {
                         break;
                     }
 
+                    let best_i_pair = best_i_pair.unwrap();
                     tokens[best_i_pair] =
                         format!("{}{}", tokens[best_i_pair], tokens[best_i_pair + 1]);
                     tokens.remove(best_i_pair + 1);
