@@ -15,9 +15,8 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use std::collections::HashMap;
-use std::error::Error;
 use std::fs::File;
-use std::io::BufReader;
+use std::io::{BufReader, Error};
 use std::iter::zip;
 use std::path::Path;
 
@@ -30,11 +29,11 @@ pub struct Tokenizer {
 }
 
 impl Tokenizer {
-    pub fn from_tokenizer_json(json_path: &Path) -> Result<Self, Box<dyn Error>> {
+    pub fn from_tokenizer_json(json_path: &Path) -> Result<Self, Error> {
         let tokenizer_json: Value = {
             let file = File::open(json_path)?;
             let reader = BufReader::new(file);
-            serde_json::from_reader(reader)?
+            serde_json::from_reader(reader).unwrap()
         };
 
         let tokenizer_json_model = tokenizer_json.get("model").unwrap();
@@ -49,14 +48,10 @@ impl Tokenizer {
             .map(|(token_id, token)| (*token, token_id.clone()))
             .collect();
 
+        // `merge` is made of two strings (fragments) joined by a space.
         let merge_to_rank: HashMap<String, usize> = {
-            // let mut merge_to_rank = HashMap::new();
             let merges: Vec<String> =
                 serde_json::from_value(tokenizer_json_model_merges.clone()).unwrap();
-            // for (rank, line) in merges.into_iter().enumerate() {
-            //     merge_to_rank.insert(line, rank);
-            // }
-            // merge_to_rank
             merges
                 .iter()
                 .enumerate()
@@ -64,12 +59,11 @@ impl Tokenizer {
                 .collect()
         };
 
-        let tokenizer = Self {
+        Ok(Self {
             token_to_token_id,
             token_id_to_token,
             merge_to_rank,
-        };
-        Ok(tokenizer)
+        })
     }
 
     pub fn byte_pair_encode(&self, chunks: Vec<String>) -> Vec<String> {
@@ -112,7 +106,6 @@ impl Tokenizer {
                 tokens.append(&mut fs);
             }
         }
-        println!("{tokens:?}");
         tokens
     }
 }

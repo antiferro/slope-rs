@@ -115,7 +115,8 @@ fn main() -> Result<(), Box<dyn Error>> {
         serde_json::from_reader(reader)?
     };
 
-    let tokenizer = Tokenizer::from_tokenizer_json(&arguments.model_dir.join("tokenizer.json"))?;
+    let tokenizer =
+        Tokenizer::from_tokenizer_json(&arguments.model_dir.join("tokenizer.json")).unwrap();
 
     let architecture = config.get("model_type").unwrap().as_str().unwrap();
     match architecture {
