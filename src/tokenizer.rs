@@ -18,6 +18,7 @@ use std::collections::HashMap;
 use std::error::Error;
 use std::fs::File;
 use std::io::BufReader;
+use std::iter::zip;
 use std::path::Path;
 
 use serde_json::Value;
@@ -77,6 +78,7 @@ impl Tokenizer {
                 // Split `chunk` and get valid tokens with the merge algorithm.
                 let mut tokens: Vec<String> = chunk.chars().map(|x| x.to_string()).collect();
                 while tokens.len() >= 2 {
+                    /*
                     let pairs = {
                         let mut pairs = Vec::with_capacity(tokens.len() - 1);
                         for i_char in 0..tokens.len() - 1 {
@@ -86,25 +88,35 @@ impl Tokenizer {
                         }
                         pairs
                     };
+                    */
 
                     let mut best_rank = usize::MAX;
-                    let mut best_i_pair = None;
-                    for (i_pair, pair) in pairs.iter().enumerate() {
-                        if let Some(rank) = self.merge_to_rank.get(pair)
+                    // let mut best_i_pair = None;
+                    let mut best_pair = None;
+                    // for (i_pair, pair) in pairs.iter().enumerate() {
+                    for (i, (token0, token1)) in zip(tokens.iter(), tokens[1..].iter()).enumerate()
+                    {
+                        let pair = format!("{token0} {token1}");
+                        if let Some(rank) = self.merge_to_rank.get(&pair)
                             && *rank < best_rank
                         {
                             best_rank = *rank;
-                            best_i_pair = Some(i_pair);
+                            // best_i_pair = Some(i_pair);
+                            best_pair = Some((i, token0, token1));
                         }
                     }
-                    if best_i_pair.is_none() {
+                    // if best_i_pair.is_none() {
+                    if best_pair.is_none() {
                         break;
                     }
 
-                    let best_i_pair = best_i_pair.unwrap();
-                    tokens[best_i_pair] =
-                        format!("{}{}", tokens[best_i_pair], tokens[best_i_pair + 1]);
-                    tokens.remove(best_i_pair + 1);
+                    let (i, token0, token1) = best_pair.unwrap();
+                    // tokens[best_i_pair] =
+                    tokens[i] =
+                    //     format!("{}{}", tokens[best_i_pair], tokens[best_i_pair + 1]);
+                        format!("{token0}{token1}");
+                    // tokens.remove(best_i_pair + 1);
+                    tokens.remove(i + 1);
                 }
 
                 for token in tokens {
@@ -112,6 +124,9 @@ impl Tokenizer {
                 }
             }
         }
+
+        println!("{tokens_:?}");
+
         tokens_
     }
 }
