@@ -33,8 +33,6 @@ impl Sampler for Tensor {
         top_p: f32,
         engine: &mut dyn Engine,
     ) -> Result<usize, Box<Error>> {
-        let mut id = 100000usize;
-
         if temperature == 0.0 {
             // Argmax
             let (id, _) = self
@@ -44,7 +42,7 @@ impl Sampler for Tensor {
                 .max_by(|(_, a), (_, b)| a.total_cmp(b))
                 .unwrap();
 
-            return Ok(id);
+            Ok(id)
         } else {
             let x = self.scale_real(1.0 / temperature, engine)?; // [num_v]
             let x = x.softmax(0, engine)?; // [num_v]
@@ -55,6 +53,7 @@ impl Sampler for Tensor {
 
             let mut rand_prob = rand::random_range(0.0f32..1.0f32);
             rand_prob *= top_p;
+            let mut id = 10000usize;
             let mut total_prob = 0.0f32;
             for (x_id, prob) in probs.iter() {
                 total_prob += *prob;
@@ -63,8 +62,8 @@ impl Sampler for Tensor {
                     break;
                 }
             }
-        }
 
-        Ok(id)
+            Ok(id)
+        }
     }
 }
