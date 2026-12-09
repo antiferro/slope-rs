@@ -68,44 +68,46 @@ impl Tokenizer {
     }
 
     pub fn byte_pair_encode(&self, chunks: Vec<String>) -> Vec<String> {
-        let mut tokens_ = Vec::new();
+        let mut tokens = Vec::new();
         for chunk in chunks {
             if self.token_to_token_id.contains_key(&chunk) {
-                // `chunk` is already a valid token.
-                tokens_.push(chunk);
+                // `chunk` itself is a valid token.
+                tokens.push(chunk);
             } else {
-                // `chunk` is not a valid token.
-                // Split `chunk` and get valid tokens with the merge algorithm.
-                let mut tokens: Vec<String> = chunk.chars().map(|x| x.to_string()).collect();
-                while tokens.len() >= 2 {
+                // `chunk` itself is not a valid token.
+                // Split `chunk` with the merge algorithm.
+
+                // String fragments
+                let mut fs: Vec<_> = chunk.chars().map(String::from).collect();
+
+                while fs.len() >= 2 {
                     let mut best_rank = usize::MAX;
                     let mut best_pair = None;
-                    for (i, (token0, token1)) in zip(tokens.iter(), tokens[1..].iter()).enumerate()
-                    {
-                        if let Some(rank) = self.merge_to_rank.get(&format!("{token0} {token1}"))
+
+                    for (i, (f1, f2)) in zip(fs.iter(), fs[1..].iter()).enumerate() {
+                        if let Some(rank) = self.merge_to_rank.get(&format!("{f1} {f2}"))
                             && *rank < best_rank
                         {
                             best_rank = *rank;
-                            best_pair = Some((i, token0, token1));
+                            best_pair = Some((i, (f1, f2)));
                         }
                     }
 
-                    if let Some((i, token0, token1)) = best_pair {
-                        tokens[i] = format!("{token0}{token1}");
-                        tokens.remove(i + 1);
+                    if let Some((i, (f1, f2))) = best_pair {
+                        // Merge fragments.
+                        fs[i] = format!("{f1}{f2}");
+                        fs.remove(i + 1); // = f2
                     } else {
+                        // Nothing is left to be merged further.
                         break;
                     }
                 }
 
-                for token in tokens {
-                    tokens_.push(token);
-                }
+                // Every element of `fs` is a valid token at this point.
+                tokens.append(&mut fs);
             }
         }
-
-        println!("{tokens_:?}");
-
-        tokens_
+        println!("{tokens:?}");
+        tokens
     }
 }
