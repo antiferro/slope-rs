@@ -292,7 +292,9 @@ fn generate(
         num_processed_tokens += 1;
 
         if position >= prompt_token_ids.len() - 1 {
-            token_id = x.sample_next_token_id(temperature, top_p, &mut engine);
+            token_id = x
+                .sample_next_token_id(temperature, top_p, &mut engine)
+                .unwrap();
             num_generated_tokens += 1;
 
             if token_id == model.eos_token_id {

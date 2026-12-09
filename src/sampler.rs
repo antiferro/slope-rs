@@ -15,30 +15,40 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use tenferro_runtime::{CoreOps, Engine, Tensor};
+use tenferro_tensor::Error;
 
 pub trait Sampler {
-    fn sample_next_token_id(&self, temperature: f64, top_p: f64, engine: &mut dyn Engine) -> usize;
+    fn sample_next_token_id(
+        &self,
+        temperature: f64,
+        top_p: f64,
+        engine: &mut dyn Engine,
+    ) -> Result<usize, Error>;
 }
 
 impl Sampler for Tensor {
-    fn sample_next_token_id(&self, temperature: f64, top_p: f64, engine: &mut dyn Engine) -> usize {
+    fn sample_next_token_id(
+        &self,
+        temperature: f64,
+        top_p: f64,
+        engine: &mut dyn Engine,
+    ) -> Result<usize, Error> {
+        assert!(temperature >= 0.0);
+        assert!((0.0..1.0).contains(&top_p));
+
         if temperature == 0.0 {
             // Argmax
             let (id, _) = self
-                .as_slice::<f32>()
-                .unwrap()
-                .iter()
+                .iter::<f32>()?
                 .enumerate()
                 .max_by(|(_, a), (_, b)| a.total_cmp(b))
                 .unwrap();
-
-            id
+            Ok(id)
         } else {
-            let x = self.scale_real(1.0 / temperature, engine).unwrap(); // [num_v]
-            let x = x.softmax(0, engine).unwrap(); // [num_v]
+            let x = self.scale_real(1.0 / temperature, engine)?; // [num_v]
+            let x = x.softmax(0, engine)?; // [num_v]
 
-            let mut probs: Vec<_> = x.as_slice::<f32>().unwrap().iter().enumerate().collect();
-
+            let mut probs: Vec<_> = x.iter::<f32>()?.enumerate().collect();
             probs.sort_by(|(_, a), (_, b)| b.total_cmp(a));
 
             let mut rand_prob = rand::random_range(0.0f32..1.0f32);
@@ -53,7 +63,7 @@ impl Sampler for Tensor {
                 }
             }
 
-            id
+            Ok(id)
         }
     }
 }

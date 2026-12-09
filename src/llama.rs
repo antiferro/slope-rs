@@ -343,7 +343,9 @@ fn generate(
             pos += 1;
 
             if position_sub >= ids.len() - 1 {
-                token_id = x.sample_next_token_id(temperature, top_p, &mut engine);
+                token_id = x
+                    .sample_next_token_id(temperature, top_p, &mut engine)
+                    .unwrap();
                 num_generated_tokens += 1;
 
                 if token_id == model.eos_token_id {
