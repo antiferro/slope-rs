@@ -38,25 +38,30 @@ impl Tokenizer {
         };
 
         let tokenizer_json_model = tokenizer_json.get("model").unwrap();
-
         let tokenizer_json_model_vocab = tokenizer_json_model.get("vocab").unwrap();
         let tokenizer_json_model_merges = tokenizer_json_model.get("merges").unwrap();
 
         let token_to_token_id: HashMap<String, usize> =
             serde_json::from_value(tokenizer_json_model_vocab.clone()).unwrap();
+
         let token_id_to_token: HashMap<usize, String> = token_to_token_id
             .iter()
-            .map(|(id, token)| (*token, id.clone()))
+            .map(|(token_id, token)| (*token, token_id.clone()))
             .collect();
 
-        let merge_to_rank = {
-            let mut merge_to_rank = HashMap::new();
+        let merge_to_rank: HashMap<String, usize> = {
+            // let mut merge_to_rank = HashMap::new();
             let merges: Vec<String> =
                 serde_json::from_value(tokenizer_json_model_merges.clone()).unwrap();
-            for (rank, line) in merges.into_iter().enumerate() {
-                merge_to_rank.insert(line, rank);
-            }
-            merge_to_rank
+            // for (rank, line) in merges.into_iter().enumerate() {
+            //     merge_to_rank.insert(line, rank);
+            // }
+            // merge_to_rank
+            merges
+                .iter()
+                .enumerate()
+                .map(|(rank, merge)| (merge.clone(), rank))
+                .collect()
         };
 
         let tokenizer = Self {
