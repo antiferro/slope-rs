@@ -14,24 +14,35 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-pub fn print_statistics(
-    taken_time: f64,
-    num_prompted_tokens: usize,
-    num_processed_tokens: usize,
-    num_generated_tokens: usize,
-) {
-    println!(
-        "\x1b[90m\
-        {taken_time:.3} s • \
-        {} processed by transformer ({:.3} tok/s) • \
-        {} prompted • \
-        {} generated\
-        \x1b[39m",
-        pluralize(num_processed_tokens),
-        (num_processed_tokens as f64) / taken_time,
-        pluralize(num_prompted_tokens),
-        pluralize(num_generated_tokens),
-    );
+pub struct Statistics {
+    pub num_prompted_tokens: usize,
+    pub num_processed_tokens: usize,
+    pub num_generated_tokens: usize,
+}
+
+impl Statistics {
+    pub fn new() -> Self {
+        Self {
+            num_prompted_tokens: 0,
+            num_processed_tokens: 0,
+            num_generated_tokens: 0,
+        }
+    }
+
+    pub fn print(&self, taken_time: f64) {
+        println!(
+            "\x1b[90m\
+            {taken_time:.3} s • \
+            {} processed by transformer ({:.3} tok/s) • \
+            {} prompted • \
+            {} generated\
+            \x1b[39m",
+            pluralize(self.num_processed_tokens),
+            (self.num_processed_tokens as f64) / taken_time,
+            pluralize(self.num_prompted_tokens),
+            pluralize(self.num_generated_tokens),
+        );
+    }
 }
 
 fn pluralize(num_tokens: usize) -> String {

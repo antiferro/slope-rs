@@ -26,7 +26,7 @@ use tenferro_einsum::EinsumOps;
 use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
 use crate::sampler::sample_next_token_id;
-use crate::statistics::print_statistics;
+use crate::statistics::Statistics;
 use crate::tokenizer::Tokenizer;
 
 // TODO: argument order
@@ -272,16 +272,14 @@ fn generate(
         caches.push(cache)
     }
 
-    let mut num_prompted_tokens = 0usize;
-    let mut num_processed_tokens = 0usize;
-    let mut num_generated_tokens = 0usize;
+    let mut statistics = Statistics::new();
     let mut stop_reason = "stop generating because the context size is reached.";
 
     let performance_timer = Instant::now();
     for position in 0..model.n_ctx {
         if position < prompt_token_ids.len() {
             token_id = prompt_token_ids[position];
-            num_prompted_tokens += 1;
+            statistics.num_prompted_tokens += 1;
 
             let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut utf8_buffer);
             print!("\x1b[1;90m{decoded}\x1b[22;39m");
@@ -289,11 +287,11 @@ fn generate(
         }
 
         let x = transformer(&mut caches, token_id, position, model, &mut engine)?;
-        num_processed_tokens += 1;
+        statistics.num_processed_tokens += 1;
 
         if position >= prompt_token_ids.len() - 1 {
             token_id = sample_next_token_id(&x, temperature, top_p, &mut engine).unwrap();
-            num_generated_tokens += 1;
+            statistics.num_generated_tokens += 1;
 
             if token_id == model.eos_token_id {
                 stop_reason = "Stop generating because end-of-string token is generated.";
@@ -309,12 +307,7 @@ fn generate(
     let performance_time = performance_timer.elapsed().as_secs_f64();
 
     println!("\x1b[90m{stop_reason}\x1b[39m");
-    print_statistics(
-        performance_time,
-        num_prompted_tokens,
-        num_processed_tokens,
-        num_generated_tokens,
-    );
+    statistics.print(performance_time);
 
     Ok(())
 }
