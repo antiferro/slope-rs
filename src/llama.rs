@@ -1,4 +1,4 @@
-// LLM inference engine build on tenferro
+// LLM inference engine built on tenferro
 // Copyright (C) 2026  Kurosawa Mutsumi
 //
 // This program is free software: you can redistribute it and/or modify
