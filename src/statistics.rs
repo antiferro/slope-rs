@@ -14,7 +14,10 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+use std::time::Instant;
+
 pub struct Statistics {
+    instant: Instant,
     pub num_prompted_tokens: usize,
     pub num_processed_tokens: usize,
     pub num_generated_tokens: usize,
@@ -23,22 +26,25 @@ pub struct Statistics {
 impl Statistics {
     pub fn new() -> Self {
         Self {
+            instant: Instant::now(),
             num_prompted_tokens: 0,
             num_processed_tokens: 0,
             num_generated_tokens: 0,
         }
     }
 
-    pub fn print(&self, taken_time: f64) {
+    pub fn print(&self) {
+        let taken_time = self.instant.elapsed().as_secs_f64();
+        let tokens_per_second = (self.num_processed_tokens as f64) / taken_time;
+
         println!(
             "\x1b[90m\
             {taken_time:.3} s • \
-            {} processed by transformer ({:.3} tok/s) • \
+            {} processed by the transformer ({tokens_per_second:.3} tok/s) • \
             {} prompted • \
             {} generated\
             \x1b[39m",
             pluralize(self.num_processed_tokens),
-            (self.num_processed_tokens as f64) / taken_time,
             pluralize(self.num_prompted_tokens),
             pluralize(self.num_generated_tokens),
         );

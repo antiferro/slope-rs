@@ -18,7 +18,6 @@ use std::error::Error;
 use std::io::Write;
 use std::iter::zip;
 use std::path::Path;
-use std::time::Instant;
 
 use serde_json::Value;
 use tenferro_cpu::CpuEngine;
@@ -274,8 +273,6 @@ fn generate(
 
     let mut statistics = Statistics::new();
     let mut stop_reason = "stop generating because the context size is reached.";
-
-    let performance_timer = Instant::now();
     for position in 0..model.n_ctx {
         if position < prompt_token_ids.len() {
             token_id = prompt_token_ids[position];
@@ -304,10 +301,8 @@ fn generate(
         }
     }
     println!();
-    let performance_time = performance_timer.elapsed().as_secs_f64();
-
     println!("\x1b[90m{stop_reason}\x1b[39m");
-    statistics.print(performance_time);
+    statistics.print();
 
     Ok(())
 }

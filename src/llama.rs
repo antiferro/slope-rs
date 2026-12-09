@@ -19,7 +19,6 @@ use std::error::Error;
 use std::io::Write;
 use std::iter::zip;
 use std::path::Path;
-use std::time::Instant;
 
 use safetenferro::load_safetensors_permuted;
 use serde_json::Value;
@@ -321,8 +320,6 @@ fn generate(
         let mut token_id = 0usize;
 
         let mut statistics = Statistics::new();
-
-        let performance_timer = Instant::now();
         for position_sub in 0.. {
             // 0.. Good syntax Rust!
 
@@ -354,9 +351,7 @@ fn generate(
             }
         }
         println!();
-        let performance_time = performance_timer.elapsed().as_secs_f64();
-
-        statistics.print(performance_time);
+        statistics.print();
     }
 
     Ok(())
