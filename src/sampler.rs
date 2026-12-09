@@ -14,56 +14,55 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
+use rand::random_range;
 use tenferro_runtime::{CoreOps, Engine, Tensor};
 use tenferro_tensor::Error;
 
-pub trait Sampler {
-    fn sample_next_token_id(
-        &self,
-        temperature: f64,
-        top_p: f64,
-        engine: &mut dyn Engine,
-    ) -> Result<usize, Error>;
-}
+pub fn sample_next_token_id(
+    x: &Tensor,
+    temperature: f64,
+    top_p: f64,
+    engine: &mut dyn Engine,
+) -> Result<usize, Error> {
+    assert_eq!(x.shape().len(), 1);
+    assert!(temperature >= 0.0);
+    assert!((0.0..=1.0).contains(&top_p));
 
-impl Sampler for Tensor {
-    fn sample_next_token_id(
-        &self,
-        temperature: f64,
-        top_p: f64,
-        engine: &mut dyn Engine,
-    ) -> Result<usize, Error> {
-        assert!(temperature >= 0.0);
-        assert!((0.0..1.0).contains(&top_p));
+    if temperature == 0.0 {
+        // Greedy sampling
+        // It needs a special handling because `1.0 / temperature == inf`.
 
-        if temperature == 0.0 {
-            // Argmax
-            let (id, _) = self
-                .iter::<f32>()?
-                .enumerate()
-                .max_by(|(_, a), (_, b)| a.total_cmp(b))
-                .unwrap();
-            Ok(id)
-        } else {
-            let x = self.scale_real(1.0 / temperature, engine)?; // [num_v]
-            let x = x.softmax(0, engine)?; // [num_v]
+        // Argmax
+        let (next_token_id, _) = x
+            .iter::<f32>()?
+            .enumerate()
+            .max_by(|(_, a), (_, b)| a.total_cmp(b))
+            .unwrap();
+        Ok(next_token_id)
+    } else {
+        // Stochastic sampling
 
-            let mut probs: Vec<_> = x.iter::<f32>()?.enumerate().collect();
-            probs.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+        let x = x.scale_real(1.0 / temperature, engine)?; // [num_v]
+        let x = x.softmax(0, engine)?; // [num_v]
 
-            let mut rand_prob = rand::random_range(0.0f32..1.0f32);
-            rand_prob *= top_p as f32;
-            let mut id = 10000usize;
-            let mut total_prob = 0.0f32;
-            for (x_id, prob) in probs.iter() {
-                total_prob += *prob;
-                if rand_prob < total_prob {
-                    id = *x_id;
-                    break;
-                }
+        // Probabilities
+        // The sum of `ps` is 1.
+        let mut ps: Vec<_> = x.iter::<f32>()?.enumerate().collect();
+
+        // High to low probability
+        ps.sort_by(|(_, a), (_, b)| b.total_cmp(a));
+
+        let random_p = random_range(0.0..1.0) * (top_p as f32);
+
+        let mut next_token_id = None;
+        let mut cumulative_p = 0.0;
+        for (token_id, p) in ps.iter() {
+            cumulative_p += *p;
+            if cumulative_p >= random_p {
+                next_token_id = Some(*token_id);
+                break;
             }
-
-            Ok(id)
         }
+        Ok(next_token_id.unwrap())
     }
 }

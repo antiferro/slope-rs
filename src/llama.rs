@@ -27,7 +27,7 @@ use tenferro_cpu::CpuEngine;
 use tenferro_einsum::EinsumOps;
 use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
-use crate::sampler::Sampler;
+use crate::sampler::sample_next_token_id;
 use crate::statistics::print_statistics;
 use crate::tokenizer::Tokenizer;
 
@@ -343,9 +343,7 @@ fn generate(
             pos += 1;
 
             if position_sub >= ids.len() - 1 {
-                token_id = x
-                    .sample_next_token_id(temperature, top_p, &mut engine)
-                    .unwrap();
+                token_id = sample_next_token_id(&x, temperature, top_p, &mut engine).unwrap();
                 num_generated_tokens += 1;
 
                 if token_id == model.eos_token_id {
