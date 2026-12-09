@@ -63,6 +63,16 @@ pub fn sample_next_token_id(
                 break;
             }
         }
-        Ok(next_token_id.unwrap())
+
+        // Although it rarely happens, `next_token_id` might still be `None`
+        // here because of floating-point error of addition.
+        // In fact, I haven’t encountered this situation at the time of
+        // writing.
+        let next_token_id = next_token_id.unwrap_or_else(|| {
+            let (next_token_id, _) = ps.last().unwrap();
+            *next_token_id
+        });
+
+        Ok(next_token_id)
     }
 }
