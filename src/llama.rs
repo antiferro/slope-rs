@@ -28,7 +28,7 @@ use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
 use crate::sampler::sample_next_token_id;
 use crate::statistics::Statistics;
-use crate::tokenizer::{Tokenizer, decode_utf8_incrementally};
+use crate::tokenizer::{IncrementalUtf8Decoder, Tokenizer};
 
 pub fn run(
     temperature: f64,
@@ -221,19 +221,13 @@ fn hex_token_to_byte(token: String) -> Option<u8> {
     }
 }
 
-fn decode(encoded_text: &str, utf8_buffer: &mut Vec<u8>) -> String {
+fn decode(encoded_text: &str, incremental_utf8_decoder: &mut IncrementalUtf8Decoder) -> String {
     match hex_token_to_byte(String::from(encoded_text)) {
-        Some(byte) => decode_utf8_incrementally(utf8_buffer, vec![byte]),
+        Some(byte) => incremental_utf8_decoder.decode(vec![byte]),
         None => {
             let mut text = String::new();
-
-            if !utf8_buffer.is_empty() {
-                text.push(char::REPLACEMENT_CHARACTER);
-            }
-            utf8_buffer.clear();
-
+            text.push_str(&incremental_utf8_decoder.flush());
             text.push_str(&encoded_text.replace("\u{2581}", " "));
-
             text
         }
     }
@@ -250,7 +244,7 @@ fn generate(
     temperature: f64,
     top_p: f64,
 ) -> Result<(), Box<dyn Error>> {
-    let mut utf8_buffer = Vec::new();
+    let mut incremental_utf8_decoder = IncrementalUtf8Decoder::new();
 
     let mut engine = CpuEngine::serial();
 
@@ -300,8 +294,10 @@ fn generate(
                 token_id = ids[position_sub];
                 statistics.num_prompted_tokens += 1;
 
-                // TODO: `decode` function
-                let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut utf8_buffer);
+                let decoded = decode(
+                    &tokenizer.token_id_to_token[&token_id],
+                    &mut incremental_utf8_decoder,
+                );
                 print!("\x1b[1;90m{decoded}\x1b[22;39m");
                 std::io::stdout().flush()?;
             };
@@ -317,7 +313,10 @@ fn generate(
                 if token_id == model.eos_token_id {
                     break;
                 } else {
-                    let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut utf8_buffer);
+                    let decoded = decode(
+                        &tokenizer.token_id_to_token[&token_id],
+                        &mut incremental_utf8_decoder,
+                    );
                     print!("\x1b[1m{decoded}\x1b[22m");
                     std::io::stdout().flush()?;
                 }

@@ -103,34 +103,55 @@ impl Tokenizer {
     }
 }
 
-pub fn decode_utf8_incrementally(utf8_buffer: &mut Vec<u8>, new_buffer: Vec<u8>) -> String {
-    // A token may contain only a part of UTF-8 sequence.
-    // Decode it incrementally.
+pub struct IncrementalUtf8Decoder {
+    utf8_buffer: Vec<u8>,
+}
 
-    let mut buffer = utf8_buffer.clone();
-    buffer.extend(new_buffer);
-    utf8_buffer.clear();
+impl IncrementalUtf8Decoder {
+    pub fn new() -> Self {
+        Self {
+            utf8_buffer: Vec::new(),
+        }
+    }
 
-    let mut text = String::new();
-    loop {
-        match std::str::from_utf8(&buffer) {
-            Ok(valid) => {
-                text.push_str(valid);
-                return text;
-            }
-            Err(err) => {
-                let (valid, remaining) = buffer.split_at(err.valid_up_to());
-                let valid = std::str::from_utf8(valid).unwrap();
-                text.push_str(valid);
+    pub fn decode(&mut self, new_buffer: Vec<u8>) -> String {
+        // A token may contain only a part of UTF-8 sequence.
+        // Decode it incrementally.
 
-                if let Some(invalid_len) = err.error_len() {
-                    text.push(char::REPLACEMENT_CHARACTER);
-                    buffer = remaining[invalid_len..].to_vec();
-                } else {
-                    *utf8_buffer = remaining.to_vec();
+        let mut buffer = self.utf8_buffer.clone();
+        buffer.extend(new_buffer);
+        self.utf8_buffer.clear();
+
+        let mut text = String::new();
+        loop {
+            match std::str::from_utf8(&buffer) {
+                Ok(valid) => {
+                    text.push_str(valid);
                     return text;
                 }
+                Err(err) => {
+                    let (valid, remaining) = buffer.split_at(err.valid_up_to());
+                    let valid = std::str::from_utf8(valid).unwrap();
+                    text.push_str(valid);
+
+                    if let Some(invalid_len) = err.error_len() {
+                        text.push(char::REPLACEMENT_CHARACTER);
+                        buffer = remaining[invalid_len..].to_vec();
+                    } else {
+                        self.utf8_buffer = remaining.to_vec();
+                        return text;
+                    }
+                }
             }
+        }
+    }
+
+    pub fn flush(&mut self) -> String {
+        if !self.utf8_buffer.is_empty() {
+            self.utf8_buffer.clear();
+            String::from(char::REPLACEMENT_CHARACTER)
+        } else {
+            String::from("")
         }
     }
 }

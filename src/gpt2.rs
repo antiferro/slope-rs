@@ -26,7 +26,7 @@ use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
 use crate::sampler::sample_next_token_id;
 use crate::statistics::Statistics;
-use crate::tokenizer::{Tokenizer, decode_utf8_incrementally};
+use crate::tokenizer::{IncrementalUtf8Decoder, Tokenizer};
 
 // TODO: argument order
 pub fn run(
@@ -197,7 +197,7 @@ fn encode(text: &str) -> String {
         .collect()
 }
 
-fn decode(encoded_text: &str, utf8_buffer: &mut Vec<u8>) -> String {
+fn decode(encoded_text: &str, incremental_utf8_decoder: &mut IncrementalUtf8Decoder) -> String {
     let new_buffer: Vec<u8> = encoded_text
         .chars()
         .map(|encoded| {
@@ -215,7 +215,7 @@ fn decode(encoded_text: &str, utf8_buffer: &mut Vec<u8>) -> String {
         })
         .collect();
 
-    decode_utf8_incrementally(utf8_buffer, new_buffer)
+    incremental_utf8_decoder.decode(new_buffer)
 }
 
 struct Cache {
@@ -231,7 +231,7 @@ fn generate(
     top_p: f64,
 ) -> Result<(), Box<dyn Error>> {
     let mut token_id = 0usize;
-    let mut utf8_buffer: Vec<u8> = Vec::new();
+    let mut incremental_utf8_decoder = IncrementalUtf8Decoder::new();
     let mut engine = CpuEngine::serial();
 
     let mut caches = Vec::new();
@@ -250,7 +250,10 @@ fn generate(
             token_id = prompt_token_ids[position];
             statistics.num_prompted_tokens += 1;
 
-            let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut utf8_buffer);
+            let decoded = decode(
+                &tokenizer.token_id_to_token[&token_id],
+                &mut incremental_utf8_decoder,
+            );
             print!("\x1b[1;90m{decoded}\x1b[22;39m");
             std::io::stdout().flush()?;
         }
@@ -266,7 +269,10 @@ fn generate(
                 stop_reason = "Stop generating because end-of-string token is generated.";
                 break;
             } else {
-                let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut utf8_buffer);
+                let decoded = decode(
+                    &tokenizer.token_id_to_token[&token_id],
+                    &mut incremental_utf8_decoder,
+                );
                 print!("\x1b[1m{decoded}\x1b[22m");
                 std::io::stdout().flush()?;
             }
