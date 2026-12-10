@@ -184,11 +184,7 @@ fn tokenize(input: String, tokenizer: &Tokenizer) -> Vec<usize> {
     ids
 }
 
-fn hex_token_to_byte(token: String) -> Option<u8> {
-    // No regex challenge :)
-
-    let mut chars = token.chars();
-
+fn decode(token: &str, incremental_utf8_decoder: &mut IncrementalUtf8Decoder) -> String {
     let hex_digits = HashSet::from([
         Some('0'),
         Some('1'),
@@ -208,6 +204,7 @@ fn hex_token_to_byte(token: String) -> Option<u8> {
         Some('F'),
     ]);
 
+    let mut chars = token.chars();
     if chars.next() == Some('<')
         && chars.next() == Some('0')
         && chars.next() == Some('x')
@@ -216,21 +213,16 @@ fn hex_token_to_byte(token: String) -> Option<u8> {
         && chars.next() == Some('>')
         && chars.next().is_none()
     {
-        Some(u8::from_str_radix(&token[3..5], 16).unwrap())
+        // `token` is a special token like "<0x0A>".
+        let byte = u8::from_str_radix(&token[3..5], 16).unwrap();
+        incremental_utf8_decoder.decode(vec![byte])
     } else {
-        None
-    }
-}
-
-fn decode(encoded_text: &str, incremental_utf8_decoder: &mut IncrementalUtf8Decoder) -> String {
-    match hex_token_to_byte(String::from(encoded_text)) {
-        Some(byte) => incremental_utf8_decoder.decode(vec![byte]),
-        None => {
-            let mut text = String::new();
-            text.push_str(&incremental_utf8_decoder.flush());
-            text.push_str(&encoded_text.replace("\u{2581}", " "));
-            text
-        }
+        // `token` is an ordinary token.
+        format!(
+            "{}{}",
+            incremental_utf8_decoder.flush(),
+            token.replace("\u{2581}", " ")
+        )
     }
 }
 
