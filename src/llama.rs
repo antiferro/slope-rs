@@ -26,9 +26,10 @@ use tenferro_cpu::CpuEngine;
 use tenferro_einsum::EinsumOps;
 use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
+use crate::decoder::IncrementalUtf8Decoder;
 use crate::sampler::sample_next_token_id;
 use crate::statistics::Statistics;
-use crate::tokenizer::{IncrementalUtf8Decoder, Tokenizer};
+use crate::tokenizer::Tokenizer;
 
 pub fn run(
     temperature: f64,

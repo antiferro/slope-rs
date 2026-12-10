@@ -1,0 +1,67 @@
+// LLM inference engine built on tenferro
+// Copyright (C) 2026  Kurosawa Mutsumi
+//
+// This program is free software: you can redistribute it and/or modify
+// it under the terms of the GNU Affero General Public License as published by
+// the Free Software Foundation, either version 3 of the License, or
+// (at your option) any later version.
+//
+// This program is distributed in the hope that it will be useful,
+// but WITHOUT ANY WARRANTY; without even the implied warranty of
+// MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE.  See the
+// GNU Affero General Public License for more details.
+//
+// You should have received a copy of the GNU Affero General Public License
+// along with this program.  If not, see <https://www.gnu.org/licenses/>.
+
+pub struct IncrementalUtf8Decoder {
+    unfinished_utf8_bytes: Vec<u8>,
+}
+
+impl IncrementalUtf8Decoder {
+    pub fn new() -> Self {
+        Self {
+            unfinished_utf8_bytes: Vec::new(),
+        }
+    }
+
+    pub fn decode(&mut self, new_bytes: Vec<u8>) -> String {
+        let mut bytes = self.unfinished_utf8_bytes.clone();
+        bytes.extend(new_bytes);
+
+        let mut decoded = String::new();
+        loop {
+            match str::from_utf8(&bytes) {
+                Ok(valid_str) => {
+                    decoded.push_str(valid_str);
+
+                    self.unfinished_utf8_bytes.clear();
+                    return decoded;
+                }
+                Err(err) => {
+                    let (valid_bytes, remaining_bytes) = bytes.split_at(err.valid_up_to());
+
+                    let valid_str = str::from_utf8(valid_bytes).unwrap();
+                    decoded.push_str(valid_str);
+
+                    if let Some(invalid_len) = err.error_len() {
+                        decoded.push(char::REPLACEMENT_CHARACTER);
+                        bytes = remaining_bytes[invalid_len..].to_vec();
+                    } else {
+                        self.unfinished_utf8_bytes = remaining_bytes.to_vec();
+                        return decoded;
+                    }
+                }
+            }
+        }
+    }
+
+    pub fn flush(&mut self) -> String {
+        if !self.unfinished_utf8_bytes.is_empty() {
+            self.unfinished_utf8_bytes.clear();
+            String::from(char::REPLACEMENT_CHARACTER)
+        } else {
+            String::from("")
+        }
+    }
+}
