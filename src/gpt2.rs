@@ -40,7 +40,7 @@ pub fn run(
 ) -> Result<(), Box<dyn Error>> {
     // TODO: reduce `?`
     let model = Model::from_files(model_dir, config)?;
-    let prompt_token_ids = tokenize(prompt, tokenizer, &model)?;
+    let prompt_token_ids = tokenize(prompt, tokenizer);
     generate(prompt_token_ids, tokenizer, &model, temperature, top_p)?;
     Ok(())
 }
@@ -133,11 +133,7 @@ impl Model {
     }
 }
 
-fn tokenize(
-    prompt: &str,
-    tokenizer: &Tokenizer,
-    model: &Model,
-) -> Result<Vec<usize>, Box<dyn Error>> {
+fn tokenize(prompt: &str, tokenizer: &Tokenizer) -> Vec<usize> {
     // Split `input` by "\n" and " " and get `chunks`.
     // "\n" is a `chunk` by itself.
     // " " is attached to the next word.
@@ -158,20 +154,13 @@ fn tokenize(
 
     let chunks: Vec<String> = chunks.iter().map(|chunk| encode(chunk)).collect();
 
-    let tokens_ = tokenizer.byte_pair_encode(chunks);
+    let tokens = tokenizer.byte_pair_encode(chunks);
+    tokens
+        .iter()
+        .map(|token| tokenizer.token_to_token_id[token])
+        .collect()
 
-    let mut token_ids = Vec::new();
-    for token in tokens_ {
-        token_ids.push(tokenizer.token_to_token_id[&token]);
-    }
-
-    if token_ids.is_empty() {
-        return Err("Your prompt should not be empty.".into());
-    } else if token_ids.len() >= model.n_ctx {
-        return Err("Your prompt exceeds the context length. Try shorter prompt.".into());
-    }
-
-    Ok(token_ids)
+    // TODO: Empty handling
 }
 
 // Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ
