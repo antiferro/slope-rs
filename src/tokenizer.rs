@@ -16,11 +16,9 @@
 
 use std::collections::HashMap;
 use std::fs::File;
-use std::io::{BufReader, Error};
+use std::io::{self, BufReader};
 use std::iter::zip;
 use std::path::Path;
-
-use serde_json::Value;
 
 pub struct Tokenizer {
     pub token_to_token_id: HashMap<String, usize>,
@@ -29,19 +27,16 @@ pub struct Tokenizer {
 }
 
 impl Tokenizer {
-    pub fn from_tokenizer_json(json_path: &Path) -> Result<Self, Error> {
-        let tokenizer_json: Value = {
-            let file = File::open(json_path)?;
-            let reader = BufReader::new(file);
-            serde_json::from_reader(reader).unwrap()
-        };
-
-        let tokenizer_json_model = tokenizer_json.get("model").unwrap();
-        let tokenizer_json_model_vocab = tokenizer_json_model.get("vocab").unwrap();
-        let tokenizer_json_model_merges = tokenizer_json_model.get("merges").unwrap();
+    pub fn from_tokenizer_json(json_path: &Path) -> Result<Self, io::Error> {
+        let file = File::open(json_path)?;
+        let reader = BufReader::new(file);
+        let json: serde_json::Value = serde_json::from_reader(reader).unwrap();
+        let json_model = json.get("model").unwrap();
+        let json_model_vocab = json_model.get("vocab").unwrap();
+        let json_model_merges = json_model.get("merges").unwrap();
 
         let token_to_token_id: HashMap<String, usize> =
-            serde_json::from_value(tokenizer_json_model_vocab.clone()).unwrap();
+            serde_json::from_value(json_model_vocab.clone()).unwrap();
 
         let token_id_to_token: HashMap<usize, String> = token_to_token_id
             .iter()
@@ -49,15 +44,13 @@ impl Tokenizer {
             .collect();
 
         // `merge` is made of two strings (fragments) joined by a space.
-        let merge_to_rank: HashMap<String, usize> = {
-            let merges: Vec<String> =
-                serde_json::from_value(tokenizer_json_model_merges.clone()).unwrap();
-            merges
-                .iter()
-                .enumerate()
-                .map(|(rank, merge)| (merge.clone(), rank))
-                .collect()
-        };
+        let merges: Vec<String> = serde_json::from_value(json_model_merges.clone()).unwrap();
+
+        let merge_to_rank: HashMap<String, usize> = merges
+            .iter()
+            .enumerate()
+            .map(|(rank, merge)| (merge.clone(), rank))
+            .collect();
 
         Ok(Self {
             token_to_token_id,
@@ -95,7 +88,7 @@ impl Tokenizer {
                     if let Some((i, (f1, f2))) = best_pair {
                         // Merge fragments.
                         fs[i] = format!("{f1}{f2}");
-                        fs.remove(i + 1); // = f2
+                        fs.remove(i + 1);
                     } else {
                         // Nothing is left to be merged further.
                         break;

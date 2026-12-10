@@ -46,7 +46,7 @@ pub fn sample_next_token_id(
         let x = x.softmax(0, engine)?; // [num_v]
 
         // Probabilities
-        // The sum of `ps` is 1.
+        // Mathematically, the sum of `ps` is 1.
         let mut ps: Vec<_> = x.iter::<f32>()?.enumerate().collect();
 
         // High to low probability
