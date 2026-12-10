@@ -260,22 +260,20 @@ fn generate(
         prompt.pop(); // Remove new line at the end of the string.
         println!("{prompt:?}");
 
-        let newline_id = tokenizer.token_to_token_id["<0x0A>"];
-
-        let mut ids = Vec::<usize>::new();
+        let mut ids = Vec::new();
         if first {
-            ids.extend_from_slice(&tokenize(String::from(" <|user|>"), tokenizer)[..]);
             first = false;
+            ids.extend(tokenize(String::from(" <|user|>\n"), tokenizer));
         } else {
-            ids.push(newline_id);
-            ids.extend_from_slice(&tokenize(String::from("<|user|>"), tokenizer)[..]);
+            ids.extend(tokenize(String::from("\n"), tokenizer));
+            ids.extend(tokenize(String::from("<|user|>\n"), tokenizer));
         }
-        ids.push(newline_id);
-        ids.extend_from_slice(&tokenize(prompt, tokenizer)[..]);
+        ids.extend(tokenize(prompt, tokenizer));
         ids.push(model.eos_token_id);
-        ids.push(newline_id);
-        ids.extend_from_slice(&tokenize(String::from("<|assistant|>"), tokenizer)[..]);
-        ids.push(newline_id);
+        ids.extend(tokenize(String::from("\n"), tokenizer));
+        ids.extend(tokenize(String::from("<|assistant|>\n"), tokenizer));
+
+        println!("{ids:?}");
 
         let mut token_id = 0usize;
 
