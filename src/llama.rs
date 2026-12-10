@@ -136,55 +136,49 @@ impl Model {
 }
 
 fn tokenize(input: String, tokenizer: &Tokenizer) -> Vec<usize> {
-    if input.is_empty() {
-        return Vec::new();
-    }
-
-    let mut raw_tokens = Vec::new();
+    let mut chunks = Vec::new();
     let mut prev_is_space = true;
-    let mut tmp_token = String::new();
+    let mut chunk = String::new();
     for c in input.chars() {
         match c {
             ' ' => {
                 if !prev_is_space {
-                    raw_tokens.push(tmp_token);
-                    tmp_token = String::new();
+                    chunks.push(chunk.clone());
+                    chunk.clear();
                 };
-                tmp_token.push('\u{2581}');
+
+                chunk.push('\u{2581}');
                 prev_is_space = true;
             }
             c => {
-                tmp_token.push(c);
+                chunk.push(c);
                 prev_is_space = false;
             }
         }
     }
-    if !tmp_token.is_empty() {
-        raw_tokens.push(tmp_token);
+    if !chunk.is_empty() {
+        chunks.push(chunk);
     }
 
-    println!("{raw_tokens:?}");
-
-    let tokens_ = tokenizer.byte_pair_encode(raw_tokens);
-
-    let mut ids = Vec::new();
-    for token in tokens_ {
+    let mut token_ids = Vec::new();
+    let tokens = tokenizer.byte_pair_encode(chunks);
+    for token in tokens {
         match tokenizer.token_to_token_id.get(&token) {
             Some(token_id) => {
-                ids.push(*token_id);
+                token_ids.push(*token_id);
             }
             None => {
+                // Fallback to hex.
                 for byte in token.bytes() {
-                    // Fallback to hex.
-                    ids.push(tokenizer.token_to_token_id[&format!("<0x{byte:02X}>")]);
+                    token_ids.push(tokenizer.token_to_token_id[&format!("<0x{byte:02X}>")]);
                 }
             }
         }
     }
-    ids
+    token_ids
 }
 
-fn decode(token: &str, incremental_utf8_decoder: &mut IncrementalUtf8Decoder) -> String {
+fn decode(token: &str, decoder: &mut IncrementalUtf8Decoder) -> String {
     let hex_digits = HashSet::from([
         Some('0'),
         Some('1'),
@@ -215,14 +209,10 @@ fn decode(token: &str, incremental_utf8_decoder: &mut IncrementalUtf8Decoder) ->
     {
         // `token` is a special token like "<0x0A>".
         let byte = u8::from_str_radix(&token[3..5], 16).unwrap();
-        incremental_utf8_decoder.decode(vec![byte])
+        decoder.decode(vec![byte])
     } else {
         // `token` is an ordinary token.
-        format!(
-            "{}{}",
-            incremental_utf8_decoder.flush(),
-            token.replace("\u{2581}", " ")
-        )
+        format!("{}{}", decoder.flush(), token.replace("\u{2581}", " "))
     }
 }
 
@@ -237,7 +227,7 @@ fn generate(
     temperature: f64,
     top_p: f64,
 ) -> Result<(), Box<dyn Error>> {
-    let mut incremental_utf8_decoder = IncrementalUtf8Decoder::new();
+    let mut decoder = IncrementalUtf8Decoder::new();
 
     let mut engine = CpuEngine::serial();
 
@@ -262,12 +252,12 @@ fn generate(
 
         let mut ids = Vec::new();
         if first {
-            first = false;
             ids.extend(tokenize(String::from(" <|user|>\n"), tokenizer));
         } else {
             ids.extend(tokenize(String::from("\n"), tokenizer));
             ids.extend(tokenize(String::from("<|user|>\n"), tokenizer));
         }
+        first = false;
         ids.extend(tokenize(prompt, tokenizer));
         ids.push(model.eos_token_id);
         ids.extend(tokenize(String::from("\n"), tokenizer));
@@ -285,10 +275,7 @@ fn generate(
                 token_id = ids[position_sub];
                 statistics.num_prompted_tokens += 1;
 
-                let decoded = decode(
-                    &tokenizer.token_id_to_token[&token_id],
-                    &mut incremental_utf8_decoder,
-                );
+                let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
                 print!("\x1b[1;90m{decoded}\x1b[22;39m");
                 std::io::stdout().flush()?;
             };
@@ -304,10 +291,7 @@ fn generate(
                 if token_id == model.eos_token_id {
                     break;
                 } else {
-                    let decoded = decode(
-                        &tokenizer.token_id_to_token[&token_id],
-                        &mut incremental_utf8_decoder,
-                    );
+                    let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
                     print!("\x1b[1m{decoded}\x1b[22m");
                     std::io::stdout().flush()?;
                 }
