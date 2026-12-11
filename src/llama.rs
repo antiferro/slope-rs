@@ -16,7 +16,7 @@
 
 use std::collections::{HashMap, HashSet};
 use std::error::Error;
-use std::io::Write;
+use std::io::{Write, stdin, stdout};
 use std::iter::zip;
 
 use serde_json::Value;
@@ -120,6 +120,14 @@ impl Model {
         temperature: f64,
         top_p: f64,
     ) -> Result<(), Box<dyn Error>> {
+        println!(
+            "\x1b[37m\
+            The provided model is for chat conversation. \
+            Please type text and hit enter. \
+            Control-C to quit.\
+            \x1b[39m"
+        );
+
         let mut decoder = IncrementalUtf8Decoder::new();
 
         let mut engine = CpuEngine::serial();
@@ -136,12 +144,11 @@ impl Model {
         let mut pos = 0usize;
         let mut first = true;
         loop {
-            print!("> ");
-            std::io::stdout().flush()?;
+            print!("\x1b[37m{:>12}\x1b[39m", "user> ");
+            stdout().flush().unwrap();
             let mut prompt = String::new();
-            std::io::stdin().read_line(&mut prompt)?;
+            stdin().read_line(&mut prompt).unwrap();
             prompt.pop(); // Remove new line at the end of the string.
-            println!("{prompt:?}");
 
             let mut ids = Vec::new();
             if first {
@@ -156,8 +163,6 @@ impl Model {
             ids.extend(tokenize(String::from("\n"), &tokenizer));
             ids.extend(tokenize(String::from("<|assistant|>\n"), &tokenizer));
 
-            println!("{ids:?}");
-
             let mut token_id = 0usize;
 
             let mut statistics = Statistics::new();
@@ -168,9 +173,17 @@ impl Model {
                     token_id = ids[position_sub];
                     statistics.num_prompted_tokens += 1;
 
-                    let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
-                    print!("\x1b[1;90m{decoded}\x1b[22;39m");
-                    std::io::stdout().flush()?;
+                    // Ansi magic!
+                    if position_sub == ids.len() - 1 {
+                        println!("\x1b[?25h\r\x1b[K\x1b[37m{:>12}\x1b[39m", "assistant> ");
+                    } else {
+                        print!(
+                            "\x1b[?25l\r\x1b[K\x1b[37m{:>12}{}\x1b[39m",
+                            "assistant> ",
+                            ['|', '/', '-', '\\'][position_sub % 4],
+                        );
+                    }
+                    stdout().flush().unwrap();
                 };
 
                 let x = self.transformer(token_id, pos, &mut caches, &mut engine)?;
@@ -185,8 +198,8 @@ impl Model {
                         break;
                     } else {
                         let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
-                        print!("\x1b[1m{decoded}\x1b[22m");
-                        std::io::stdout().flush()?;
+                        print!("{decoded}");
+                        stdout().flush().unwrap();
                     }
                 }
             }

@@ -16,7 +16,7 @@
 
 use std::collections::HashMap;
 use std::error::Error;
-use std::io::Write;
+use std::io::{Write, stdin, stdout};
 use std::iter::zip;
 
 use serde_json::Value;
@@ -122,12 +122,19 @@ impl Model {
         temperature: f64,
         top_p: f64,
     ) -> Result<(), Box<dyn Error>> {
-        print!("> ");
-        std::io::stdout().flush()?;
+        println!(
+            "\x1b[37m\
+            The provided model is for text completion. \
+            Please type text and hit enter. \
+            Control-C to quit.\
+            \x1b[39m"
+        );
+
+        print!("\x1b[37m{:>12}\x1b[39m", "input> ");
+        stdout().flush().unwrap();
         let mut prompt = String::new();
-        std::io::stdin().read_line(&mut prompt)?;
+        stdin().read_line(&mut prompt).unwrap();
         prompt.pop(); // Remove new line at the end of the string.
-        println!("{prompt:?}");
         let prompt_token_ids = tokenize(&prompt, &tokenizer);
 
         if prompt_token_ids.is_empty() {
@@ -148,7 +155,9 @@ impl Model {
         }
 
         let mut statistics = Statistics::new();
-        let mut stop_reason = "stop generating because the context size is reached.";
+        let mut eos_token_generated = false;
+        print!("\x1b[37m{:>12}\x1b[39m", "completion> ");
+        stdout().flush().unwrap();
         for position in 0..self.n_ctx {
             if position < prompt_token_ids.len() {
                 token_id = prompt_token_ids[position];
@@ -158,8 +167,8 @@ impl Model {
                     &tokenizer.token_id_to_token[&token_id],
                     &mut incremental_utf8_decoder,
                 );
-                print!("\x1b[1;90m{decoded}\x1b[22;39m");
-                std::io::stdout().flush()?;
+                print!("\x1b[90m{decoded}\x1b[39m");
+                stdout().flush().unwrap();
             }
 
             let x = self.transformer(token_id, position, &mut caches, &mut engine)?;
@@ -170,20 +179,22 @@ impl Model {
                 statistics.num_generated_tokens += 1;
 
                 if token_id == self.eos_token_id {
-                    stop_reason = "Stop generating because end-of-string token is generated.";
+                    eos_token_generated = true;
                     break;
                 } else {
                     let decoded = decode(
                         &tokenizer.token_id_to_token[&token_id],
                         &mut incremental_utf8_decoder,
                     );
-                    print!("\x1b[1m{decoded}\x1b[22m");
-                    std::io::stdout().flush()?;
+                    print!("{decoded}");
+                    stdout().flush().unwrap();
                 }
             }
         }
         println!();
-        println!("\x1b[90m{stop_reason}\x1b[39m");
+        if !eos_token_generated {
+            println!("\x1b[37mContext length reached. Stop generating.\x1b[39m");
+        }
         statistics.print();
 
         Ok(())
