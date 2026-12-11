@@ -108,13 +108,18 @@ fn main() -> Result<(), Box<dyn Error>> {
     let tokenizer =
         Tokenizer::from_tokenizer_json(&arguments.model_dir.join("tokenizer.json")).unwrap();
 
+    let tensors = {
+        let path = arguments.model_dir.join("model.safetensors");
+        safetenferro::load_safetensors_permuted(path)?
+    };
+
     let architecture = config.get("model_type").unwrap().as_str().unwrap();
     match architecture {
         "gpt2" => {
             crate::gpt2::run(
                 arguments.temperature,
                 arguments.top_p,
-                arguments.model_dir,
+                &tensors,
                 &config,
                 &tokenizer,
             )?;
@@ -123,7 +128,7 @@ fn main() -> Result<(), Box<dyn Error>> {
             crate::llama::run(
                 arguments.temperature,
                 arguments.top_p,
-                arguments.model_dir,
+                &tensors,
                 &config,
                 &tokenizer,
             )?;

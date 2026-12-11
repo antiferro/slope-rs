@@ -14,13 +14,11 @@
 // You should have received a copy of the GNU Affero General Public License
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
-use std::collections::HashSet;
+use std::collections::{HashMap, HashSet};
 use std::error::Error;
 use std::io::Write;
 use std::iter::zip;
-use std::path::Path;
 
-use safetenferro::load_safetensors_permuted;
 use serde_json::Value;
 use tenferro_cpu::CpuEngine;
 use tenferro_einsum::EinsumOps;
@@ -34,11 +32,11 @@ use crate::tokenizer::Tokenizer;
 pub fn run(
     temperature: f64,
     top_p: f64,
-    model_dir: &Path,
+    tensors: &HashMap<String, Tensor>,
     config: &Value,
     tokenizer: &Tokenizer,
 ) -> Result<(), Box<dyn Error>> {
-    let model = Model::from_files(model_dir, config)?;
+    let model = Model::from_files(config, tensors)?;
 
     let mut decoder = IncrementalUtf8Decoder::new();
 
@@ -147,16 +145,14 @@ struct Model {
 }
 
 impl Model {
-    fn from_files(model_dir: &Path, config: &Value) -> Result<Self, Box<dyn Error>> {
+    fn from_files(
+        config: &Value,
+        tensors: &HashMap<String, Tensor>,
+    ) -> Result<Self, Box<dyn Error>> {
         let num_e = config.get("hidden_size").unwrap().as_u64().unwrap() as usize;
         let num_h = config.get("num_attention_heads").unwrap().as_u64().unwrap() as usize;
         let num_k = config.get("num_key_value_heads").unwrap().as_u64().unwrap() as usize;
         let num_i = num_e / num_h;
-
-        let tensors = {
-            let path = model_dir.join("model.safetensors");
-            load_safetensors_permuted(path)?
-        };
 
         let layers = {
             let mut layers = Vec::new();
