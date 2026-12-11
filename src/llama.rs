@@ -39,7 +39,81 @@ pub fn run(
     tokenizer: &Tokenizer,
 ) -> Result<(), Box<dyn Error>> {
     let model = Model::from_files(model_dir, config)?;
-    generate(tokenizer, &model, temperature, top_p)?;
+
+    let mut decoder = IncrementalUtf8Decoder::new();
+
+    let mut engine = CpuEngine::serial();
+
+    let mut caches = Vec::new();
+    for _ in &model.layers {
+        let cache = Cache {
+            k: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_k], vec![])?,
+            v: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_k], vec![])?,
+        };
+        caches.push(cache)
+    }
+
+    let mut pos = 0usize;
+    let mut first = true;
+    loop {
+        print!("> ");
+        std::io::stdout().flush()?;
+        let mut prompt = String::new();
+        std::io::stdin().read_line(&mut prompt)?;
+        prompt.pop(); // Remove new line at the end of the string.
+        println!("{prompt:?}");
+
+        let mut ids = Vec::new();
+        if first {
+            ids.extend(tokenize(String::from(" <|user|>\n"), tokenizer));
+        } else {
+            ids.extend(tokenize(String::from("\n"), tokenizer));
+            ids.extend(tokenize(String::from("<|user|>\n"), tokenizer));
+        }
+        first = false;
+        ids.extend(tokenize(prompt, tokenizer));
+        ids.push(model.eos_token_id);
+        ids.extend(tokenize(String::from("\n"), tokenizer));
+        ids.extend(tokenize(String::from("<|assistant|>\n"), tokenizer));
+
+        println!("{ids:?}");
+
+        let mut token_id = 0usize;
+
+        let mut statistics = Statistics::new();
+        for position_sub in 0.. {
+            // 0.. Good syntax Rust!
+
+            if position_sub < ids.len() {
+                token_id = ids[position_sub];
+                statistics.num_prompted_tokens += 1;
+
+                let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
+                print!("\x1b[1;90m{decoded}\x1b[22;39m");
+                std::io::stdout().flush()?;
+            };
+
+            let x = transformer(&mut caches, token_id, pos, &model, &mut engine)?;
+            statistics.num_processed_tokens += 1;
+            pos += 1;
+
+            if position_sub >= ids.len() - 1 {
+                token_id = sample_next_token_id(&x, temperature, top_p, &mut engine).unwrap();
+                statistics.num_generated_tokens += 1;
+
+                if token_id == model.eos_token_id {
+                    break;
+                } else {
+                    let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
+                    print!("\x1b[1m{decoded}\x1b[22m");
+                    std::io::stdout().flush()?;
+                }
+            }
+        }
+        println!();
+        statistics.print();
+    }
+
     Ok(())
 }
 
@@ -219,89 +293,6 @@ fn decode(token: &str, decoder: &mut IncrementalUtf8Decoder) -> String {
 struct Cache {
     k: Tensor,
     v: Tensor,
-}
-
-fn generate(
-    tokenizer: &Tokenizer,
-    model: &Model,
-    temperature: f64,
-    top_p: f64,
-) -> Result<(), Box<dyn Error>> {
-    let mut decoder = IncrementalUtf8Decoder::new();
-
-    let mut engine = CpuEngine::serial();
-
-    let mut caches = Vec::new();
-    for _ in &model.layers {
-        let cache = Cache {
-            k: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_k], vec![])?,
-            v: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_k], vec![])?,
-        };
-        caches.push(cache)
-    }
-
-    let mut pos = 0usize;
-    let mut first = true;
-    loop {
-        print!("> ");
-        std::io::stdout().flush()?;
-        let mut prompt = String::new();
-        std::io::stdin().read_line(&mut prompt)?;
-        prompt.pop(); // Remove new line at the end of the string.
-        println!("{prompt:?}");
-
-        let mut ids = Vec::new();
-        if first {
-            ids.extend(tokenize(String::from(" <|user|>\n"), tokenizer));
-        } else {
-            ids.extend(tokenize(String::from("\n"), tokenizer));
-            ids.extend(tokenize(String::from("<|user|>\n"), tokenizer));
-        }
-        first = false;
-        ids.extend(tokenize(prompt, tokenizer));
-        ids.push(model.eos_token_id);
-        ids.extend(tokenize(String::from("\n"), tokenizer));
-        ids.extend(tokenize(String::from("<|assistant|>\n"), tokenizer));
-
-        println!("{ids:?}");
-
-        let mut token_id = 0usize;
-
-        let mut statistics = Statistics::new();
-        for position_sub in 0.. {
-            // 0.. Good syntax Rust!
-
-            if position_sub < ids.len() {
-                token_id = ids[position_sub];
-                statistics.num_prompted_tokens += 1;
-
-                let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
-                print!("\x1b[1;90m{decoded}\x1b[22;39m");
-                std::io::stdout().flush()?;
-            };
-
-            let x = transformer(&mut caches, token_id, pos, model, &mut engine)?;
-            statistics.num_processed_tokens += 1;
-            pos += 1;
-
-            if position_sub >= ids.len() - 1 {
-                token_id = sample_next_token_id(&x, temperature, top_p, &mut engine).unwrap();
-                statistics.num_generated_tokens += 1;
-
-                if token_id == model.eos_token_id {
-                    break;
-                } else {
-                    let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
-                    print!("\x1b[1m{decoded}\x1b[22m");
-                    std::io::stdout().flush()?;
-                }
-            }
-        }
-        println!();
-        statistics.print();
-    }
-
-    Ok(())
 }
 
 fn transformer(
