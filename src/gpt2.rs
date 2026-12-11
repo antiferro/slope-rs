@@ -33,9 +33,9 @@ use crate::tokenizer::Tokenizer;
 pub fn run(
     temperature: f64,
     top_p: f64,
-    tensors: &HashMap<String, Tensor>,
-    config: &Value,
-    tokenizer: &Tokenizer,
+    tensors: HashMap<String, Tensor>,
+    config: Value,
+    tokenizer: Tokenizer,
 ) -> Result<(), Box<dyn Error>> {
     // TODO: reduce `?`
     let model = Model::from_files(config, tensors)?;
@@ -46,7 +46,7 @@ pub fn run(
     std::io::stdin().read_line(&mut prompt)?;
     prompt.pop(); // Remove new line at the end of the string.
     println!("{prompt:?}");
-    let prompt_token_ids = tokenize(&prompt, tokenizer);
+    let prompt_token_ids = tokenize(&prompt, &tokenizer);
 
     let mut token_id = 0usize;
     let mut incremental_utf8_decoder = IncrementalUtf8Decoder::new();
@@ -136,10 +136,7 @@ struct Model {
 }
 
 impl Model {
-    fn from_files(
-        config: &Value,
-        tensors: &HashMap<String, Tensor>,
-    ) -> Result<Self, Box<dyn Error>> {
+    fn from_files(config: Value, tensors: HashMap<String, Tensor>) -> Result<Self, Box<dyn Error>> {
         let num_e = config.get("n_embd").unwrap().as_u64().unwrap() as usize;
         let num_h = config.get("n_head").unwrap().as_u64().unwrap() as usize;
         let num_i = num_e / num_h;

@@ -119,18 +119,18 @@ fn main() -> Result<(), Box<dyn Error>> {
             crate::gpt2::run(
                 arguments.temperature,
                 arguments.top_p,
-                &tensors,
-                &config,
-                &tokenizer,
+                tensors,
+                config,
+                tokenizer,
             )?;
         }
         "llama" => {
             crate::llama::run(
                 arguments.temperature,
                 arguments.top_p,
-                &tensors,
-                &config,
-                &tokenizer,
+                tensors,
+                config,
+                tokenizer,
             )?;
         }
         architecture => panic!("unrecognized architecture {architecture}"),

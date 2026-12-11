@@ -32,9 +32,9 @@ use crate::tokenizer::Tokenizer;
 pub fn run(
     temperature: f64,
     top_p: f64,
-    tensors: &HashMap<String, Tensor>,
-    config: &Value,
-    tokenizer: &Tokenizer,
+    tensors: HashMap<String, Tensor>,
+    config: Value,
+    tokenizer: Tokenizer,
 ) -> Result<(), Box<dyn Error>> {
     let model = Model::from_files(config, tensors)?;
 
@@ -63,16 +63,16 @@ pub fn run(
 
         let mut ids = Vec::new();
         if first {
-            ids.extend(tokenize(String::from(" <|user|>\n"), tokenizer));
+            ids.extend(tokenize(String::from(" <|user|>\n"), &tokenizer));
         } else {
-            ids.extend(tokenize(String::from("\n"), tokenizer));
-            ids.extend(tokenize(String::from("<|user|>\n"), tokenizer));
+            ids.extend(tokenize(String::from("\n"), &tokenizer));
+            ids.extend(tokenize(String::from("<|user|>\n"), &tokenizer));
         }
         first = false;
-        ids.extend(tokenize(prompt, tokenizer));
+        ids.extend(tokenize(prompt, &tokenizer));
         ids.push(model.eos_token_id);
-        ids.extend(tokenize(String::from("\n"), tokenizer));
-        ids.extend(tokenize(String::from("<|assistant|>\n"), tokenizer));
+        ids.extend(tokenize(String::from("\n"), &tokenizer));
+        ids.extend(tokenize(String::from("<|assistant|>\n"), &tokenizer));
 
         println!("{ids:?}");
 
@@ -145,10 +145,7 @@ struct Model {
 }
 
 impl Model {
-    fn from_files(
-        config: &Value,
-        tensors: &HashMap<String, Tensor>,
-    ) -> Result<Self, Box<dyn Error>> {
+    fn from_files(config: Value, tensors: HashMap<String, Tensor>) -> Result<Self, Box<dyn Error>> {
         let num_e = config.get("hidden_size").unwrap().as_u64().unwrap() as usize;
         let num_h = config.get("num_attention_heads").unwrap().as_u64().unwrap() as usize;
         let num_k = config.get("num_key_value_heads").unwrap().as_u64().unwrap() as usize;
