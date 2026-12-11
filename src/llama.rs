@@ -127,6 +127,25 @@ struct Layer {
     down_proj: Tensor,
 }
 
+impl Layer {
+    fn new(tensors: &HashMap<String, Tensor>, i: usize) -> Result<Self, tenferro_tensor::Error> {
+        Ok(Self {
+            input_layernorm: tensors[&format!("model.layers.{i}.input_layernorm.weight")]
+                .duplicate()?,
+            q_proj: tensors[&format!("model.layers.{i}.self_attn.q_proj.weight")].duplicate()?,
+            k_proj: tensors[&format!("model.layers.{i}.self_attn.k_proj.weight")].duplicate()?,
+            v_proj: tensors[&format!("model.layers.{i}.self_attn.v_proj.weight")].duplicate()?,
+            o_proj: tensors[&format!("model.layers.{i}.self_attn.o_proj.weight")].duplicate()?,
+            post_attention_layernorm: tensors
+                [&format!("model.layers.{i}.post_attention_layernorm.weight")]
+                .duplicate()?,
+            gate_proj: tensors[&format!("model.layers.{i}.mlp.gate_proj.weight")].duplicate()?,
+            up_proj: tensors[&format!("model.layers.{i}.mlp.up_proj.weight")].duplicate()?,
+            down_proj: tensors[&format!("model.layers.{i}.mlp.down_proj.weight")].duplicate()?,
+        })
+    }
+}
+
 struct Model {
     eos_token_id: usize,
 
@@ -151,36 +170,11 @@ impl Model {
         let num_k = config.get("num_key_value_heads").unwrap().as_u64().unwrap() as usize;
         let num_i = num_e / num_h;
 
-        let layers = {
-            let mut layers = Vec::new();
-            let num_hidden_layers =
-                config.get("num_hidden_layers").unwrap().as_u64().unwrap() as usize;
-            for i in 0..num_hidden_layers {
-                let layer = Layer {
-                    input_layernorm: tensors[&format!("model.layers.{i}.input_layernorm.weight")]
-                        .duplicate()?,
-                    q_proj: tensors[&format!("model.layers.{i}.self_attn.q_proj.weight")]
-                        .duplicate()?,
-                    k_proj: tensors[&format!("model.layers.{i}.self_attn.k_proj.weight")]
-                        .duplicate()?,
-                    v_proj: tensors[&format!("model.layers.{i}.self_attn.v_proj.weight")]
-                        .duplicate()?,
-                    o_proj: tensors[&format!("model.layers.{i}.self_attn.o_proj.weight")]
-                        .duplicate()?,
-                    post_attention_layernorm: tensors
-                        [&format!("model.layers.{i}.post_attention_layernorm.weight")]
-                        .duplicate()?,
-                    gate_proj: tensors[&format!("model.layers.{i}.mlp.gate_proj.weight")]
-                        .duplicate()?,
-                    up_proj: tensors[&format!("model.layers.{i}.mlp.up_proj.weight")]
-                        .duplicate()?,
-                    down_proj: tensors[&format!("model.layers.{i}.mlp.down_proj.weight")]
-                        .duplicate()?,
-                };
-                layers.push(layer);
-            }
-            layers
-        };
+        let mut layers = Vec::new();
+        let num_hidden_layers = config.get("num_hidden_layers").unwrap().as_u64().unwrap() as usize;
+        for i in 0..num_hidden_layers {
+            layers.push(Layer::new(&tensors, i)?);
+        }
 
         let model = Self {
             eos_token_id: config.get("eos_token_id").unwrap().as_u64().unwrap() as usize,

@@ -118,6 +118,25 @@ struct Layer {
     mlp_c_proj_bias: Tensor,
 }
 
+impl Layer {
+    fn new(tensors: &HashMap<String, Tensor>, i: usize) -> Result<Self, tenferro_tensor::Error> {
+        Ok(Self {
+            ln_1_weight: tensors[&format!("h.{i}.ln_1.weight")].duplicate()?,
+            ln_1_bias: tensors[&format!("h.{i}.ln_1.bias")].duplicate()?,
+            attn_c_attn_weight: tensors[&format!("h.{i}.attn.c_attn.weight")].duplicate()?,
+            attn_c_attn_bias: tensors[&format!("h.{i}.attn.c_attn.bias")].duplicate()?,
+            attn_c_proj_weight: tensors[&format!("h.{i}.attn.c_proj.weight")].duplicate()?,
+            attn_c_proj_bias: tensors[&format!("h.{i}.attn.c_proj.bias")].duplicate()?,
+            ln_2_weight: tensors[&format!("h.{i}.ln_2.weight")].duplicate()?,
+            ln_2_bias: tensors[&format!("h.{i}.ln_2.bias")].duplicate()?,
+            mlp_c_fc_weight: tensors[&format!("h.{i}.mlp.c_fc.weight")].duplicate()?,
+            mlp_c_fc_bias: tensors[&format!("h.{i}.mlp.c_fc.bias")].duplicate()?,
+            mlp_c_proj_weight: tensors[&format!("h.{i}.mlp.c_proj.weight")].duplicate()?,
+            mlp_c_proj_bias: tensors[&format!("h.{i}.mlp.c_proj.bias")].duplicate()?,
+        })
+    }
+}
+
 struct Model {
     eos_token_id: usize,
 
@@ -141,30 +160,11 @@ impl Model {
         let num_h = config.get("n_head").unwrap().as_u64().unwrap() as usize;
         let num_i = num_e / num_h;
 
-        let layers = {
-            let mut layers = Vec::new();
-            let n_layer = config.get("n_layer").unwrap().as_u64().unwrap() as usize;
-            for i in 0..n_layer {
-                let layer = Layer {
-                    ln_1_weight: tensors[&format!("h.{i}.ln_1.weight")].duplicate()?,
-                    ln_1_bias: tensors[&format!("h.{i}.ln_1.bias")].duplicate()?,
-                    attn_c_attn_weight: tensors[&format!("h.{i}.attn.c_attn.weight")]
-                        .duplicate()?,
-                    attn_c_attn_bias: tensors[&format!("h.{i}.attn.c_attn.bias")].duplicate()?,
-                    attn_c_proj_weight: tensors[&format!("h.{i}.attn.c_proj.weight")]
-                        .duplicate()?,
-                    attn_c_proj_bias: tensors[&format!("h.{i}.attn.c_proj.bias")].duplicate()?,
-                    ln_2_weight: tensors[&format!("h.{i}.ln_2.weight")].duplicate()?,
-                    ln_2_bias: tensors[&format!("h.{i}.ln_2.bias")].duplicate()?,
-                    mlp_c_fc_weight: tensors[&format!("h.{i}.mlp.c_fc.weight")].duplicate()?,
-                    mlp_c_fc_bias: tensors[&format!("h.{i}.mlp.c_fc.bias")].duplicate()?,
-                    mlp_c_proj_weight: tensors[&format!("h.{i}.mlp.c_proj.weight")].duplicate()?,
-                    mlp_c_proj_bias: tensors[&format!("h.{i}.mlp.c_proj.bias")].duplicate()?,
-                };
-                layers.push(layer);
-            }
-            layers
-        };
+        let mut layers = Vec::new();
+        let n_layer = config.get("n_layer").unwrap().as_u64().unwrap() as usize;
+        for i in 0..n_layer {
+            layers.push(Layer::new(&tensors, i)?);
+        }
 
         let model = Self {
             eos_token_id: config.get("eos_token_id").unwrap().as_u64().unwrap() as usize,
