@@ -116,22 +116,12 @@ fn main() -> Result<(), Box<dyn Error>> {
     let architecture = config.get("model_type").unwrap().as_str().unwrap();
     match architecture {
         "gpt2" => {
-            crate::gpt2::run(
-                arguments.temperature,
-                arguments.top_p,
-                tensors,
-                config,
-                tokenizer,
-            )?;
+            let model = gpt2::Model::new(config, tensors)?;
+            model.run(tokenizer, arguments.temperature, arguments.top_p)?;
         }
         "llama" => {
-            crate::llama::run(
-                arguments.temperature,
-                arguments.top_p,
-                tensors,
-                config,
-                tokenizer,
-            )?;
+            let model = llama::Model::new(config, tensors)?;
+            model.run(tokenizer, arguments.temperature, arguments.top_p)?;
         }
         architecture => panic!("unrecognized architecture {architecture}"),
     }

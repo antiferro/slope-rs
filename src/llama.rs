@@ -29,90 +29,9 @@ use crate::sampler::sample_next_token_id;
 use crate::statistics::Statistics;
 use crate::tokenizer::Tokenizer;
 
-pub fn run(
-    temperature: f64,
-    top_p: f64,
-    tensors: HashMap<String, Tensor>,
-    config: Value,
-    tokenizer: Tokenizer,
-) -> Result<(), Box<dyn Error>> {
-    let model = Model::from_files(config, tensors)?;
-
-    let mut decoder = IncrementalUtf8Decoder::new();
-
-    let mut engine = CpuEngine::serial();
-
-    let mut caches = Vec::new();
-    for _ in &model.layers {
-        let cache = Cache {
-            k: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_k], vec![])?,
-            v: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_k], vec![])?,
-        };
-        caches.push(cache)
-    }
-
-    let mut pos = 0usize;
-    let mut first = true;
-    loop {
-        print!("> ");
-        std::io::stdout().flush()?;
-        let mut prompt = String::new();
-        std::io::stdin().read_line(&mut prompt)?;
-        prompt.pop(); // Remove new line at the end of the string.
-        println!("{prompt:?}");
-
-        let mut ids = Vec::new();
-        if first {
-            ids.extend(tokenize(String::from(" <|user|>\n"), &tokenizer));
-        } else {
-            ids.extend(tokenize(String::from("\n"), &tokenizer));
-            ids.extend(tokenize(String::from("<|user|>\n"), &tokenizer));
-        }
-        first = false;
-        ids.extend(tokenize(prompt, &tokenizer));
-        ids.push(model.eos_token_id);
-        ids.extend(tokenize(String::from("\n"), &tokenizer));
-        ids.extend(tokenize(String::from("<|assistant|>\n"), &tokenizer));
-
-        println!("{ids:?}");
-
-        let mut token_id = 0usize;
-
-        let mut statistics = Statistics::new();
-        for position_sub in 0.. {
-            // 0.. Good syntax Rust!
-
-            if position_sub < ids.len() {
-                token_id = ids[position_sub];
-                statistics.num_prompted_tokens += 1;
-
-                let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
-                print!("\x1b[1;90m{decoded}\x1b[22;39m");
-                std::io::stdout().flush()?;
-            };
-
-            let x = transformer(&mut caches, token_id, pos, &model, &mut engine)?;
-            statistics.num_processed_tokens += 1;
-            pos += 1;
-
-            if position_sub >= ids.len() - 1 {
-                token_id = sample_next_token_id(&x, temperature, top_p, &mut engine).unwrap();
-                statistics.num_generated_tokens += 1;
-
-                if token_id == model.eos_token_id {
-                    break;
-                } else {
-                    let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
-                    print!("\x1b[1m{decoded}\x1b[22m");
-                    std::io::stdout().flush()?;
-                }
-            }
-        }
-        println!();
-        statistics.print();
-    }
-
-    Ok(())
+struct Cache {
+    k: Tensor,
+    v: Tensor,
 }
 
 struct Layer {
@@ -146,7 +65,7 @@ impl Layer {
     }
 }
 
-struct Model {
+pub struct Model {
     eos_token_id: usize,
 
     num_e: usize,
@@ -164,7 +83,7 @@ struct Model {
 }
 
 impl Model {
-    fn from_files(config: Value, tensors: HashMap<String, Tensor>) -> Result<Self, Box<dyn Error>> {
+    pub fn new(config: Value, tensors: HashMap<String, Tensor>) -> Result<Self, Box<dyn Error>> {
         let num_e = config.get("hidden_size").unwrap().as_u64().unwrap() as usize;
         let num_h = config.get("num_attention_heads").unwrap().as_u64().unwrap() as usize;
         let num_k = config.get("num_key_value_heads").unwrap().as_u64().unwrap() as usize;
@@ -193,6 +112,241 @@ impl Model {
             lm_head: tensors["lm_head.weight"].duplicate()?,
         };
         Ok(model)
+    }
+
+    pub fn run(
+        &self,
+        tokenizer: Tokenizer,
+        temperature: f64,
+        top_p: f64,
+    ) -> Result<(), Box<dyn Error>> {
+        let mut decoder = IncrementalUtf8Decoder::new();
+
+        let mut engine = CpuEngine::serial();
+
+        let mut caches = Vec::new();
+        for _ in &self.layers {
+            let cache = Cache {
+                k: Tensor::from_vec_col_major::<f32>(vec![self.num_i, 0, self.num_k], vec![])?,
+                v: Tensor::from_vec_col_major::<f32>(vec![self.num_i, 0, self.num_k], vec![])?,
+            };
+            caches.push(cache)
+        }
+
+        let mut pos = 0usize;
+        let mut first = true;
+        loop {
+            print!("> ");
+            std::io::stdout().flush()?;
+            let mut prompt = String::new();
+            std::io::stdin().read_line(&mut prompt)?;
+            prompt.pop(); // Remove new line at the end of the string.
+            println!("{prompt:?}");
+
+            let mut ids = Vec::new();
+            if first {
+                ids.extend(tokenize(String::from(" <|user|>\n"), &tokenizer));
+            } else {
+                ids.extend(tokenize(String::from("\n"), &tokenizer));
+                ids.extend(tokenize(String::from("<|user|>\n"), &tokenizer));
+            }
+            first = false;
+            ids.extend(tokenize(prompt, &tokenizer));
+            ids.push(self.eos_token_id);
+            ids.extend(tokenize(String::from("\n"), &tokenizer));
+            ids.extend(tokenize(String::from("<|assistant|>\n"), &tokenizer));
+
+            println!("{ids:?}");
+
+            let mut token_id = 0usize;
+
+            let mut statistics = Statistics::new();
+            for position_sub in 0.. {
+                // 0.. Good syntax Rust!
+
+                if position_sub < ids.len() {
+                    token_id = ids[position_sub];
+                    statistics.num_prompted_tokens += 1;
+
+                    let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
+                    print!("\x1b[1;90m{decoded}\x1b[22;39m");
+                    std::io::stdout().flush()?;
+                };
+
+                let x = self.transformer(token_id, pos, &mut caches, &mut engine)?;
+                statistics.num_processed_tokens += 1;
+                pos += 1;
+
+                if position_sub >= ids.len() - 1 {
+                    token_id = sample_next_token_id(&x, temperature, top_p, &mut engine).unwrap();
+                    statistics.num_generated_tokens += 1;
+
+                    if token_id == self.eos_token_id {
+                        break;
+                    } else {
+                        let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
+                        print!("\x1b[1m{decoded}\x1b[22m");
+                        std::io::stdout().flush()?;
+                    }
+                }
+            }
+            println!();
+            statistics.print();
+        }
+
+        Ok(())
+    }
+
+    fn transformer(
+        &self,
+        token_id: usize,
+        position: usize,
+        caches: &mut Vec<Cache>,
+        engine: &mut CpuEngine,
+    ) -> Result<Tensor, Box<dyn Error>> {
+        let x = Tensor::from_vec_col_major(
+            vec![self.num_i / 2],
+            (0..(self.num_i / 2)).map(|a| a as f32).collect(),
+        )?; // [num_i÷2]
+        let x = x.scale_real(-2.0 / (self.num_i as f64), engine)?; // [num_i÷2]
+        let x = Tensor::from_vec_col_major(vec![1], vec![self.rope_theta])?.pow(&x, engine)?; // [num_i÷2]
+        let x = x.scale_real(position as f64, engine)?; // [num_i÷2]
+
+        let cos_vec = x.cos(engine)?; // [num_i÷2]
+        let sin_vec = x.sin(engine)?; // [num_i÷2]
+
+        let cos_vec = cos_vec.broadcast_in_dim(&[self.num_i / 2, 2], &[0], engine)?; // [num_i÷2, 2]
+        let sin_vec = sin_vec.broadcast_in_dim(&[self.num_i / 2, 2], &[0], engine)?; // [num_i÷2, 2]
+
+        let cos_vec = cos_vec.reshape(&[self.num_i, 1], engine)?; // [num_i, 1]
+        let sin_vec = sin_vec.reshape(&[self.num_i, 1], engine)?; // [num_i, 1]
+
+        let x = self.embed_tokens.slice(
+            SliceConfig {
+                starts: vec![0, token_id],
+                limits: vec![self.num_e, token_id + 1],
+                strides: vec![1, 1],
+            },
+            engine,
+        )?; // [num_e, 1]
+        let mut x = x.reshape(&[self.num_e], engine)?; // [num_e]
+
+        for (layer, cache) in zip(&self.layers, caches) {
+            let y = x.rms_norm(
+                0,
+                Some(&layer.input_layernorm),
+                None,
+                self.rms_norm_eps,
+                engine,
+            )?; // [num_e]
+
+            // num_j is num_i*num_k.
+            let q = [&y, &layer.q_proj].einsum("e,eE->E", engine)?; // [num_e]
+            let k = [&y, &layer.k_proj].einsum("e,ej->j", engine)?; // [num_j]
+            let v = [&y, &layer.v_proj].einsum("e,ej->j", engine)?; // [num_j]
+
+            let q = q.reshape(&[self.num_i, self.num_h], engine)?; // [num_i, num_h]
+            let k = k.reshape(&[self.num_i, self.num_k], engine)?; // [num_i, num_k]
+            let v = v.reshape(&[self.num_i, self.num_k], engine)?; // [num_i, num_k]
+
+            let q_half_1 = q.slice(
+                SliceConfig {
+                    starts: vec![0, 0],
+                    limits: vec![self.num_i / 2, self.num_h],
+                    strides: vec![1, 1],
+                },
+                engine,
+            )?; // [num_i÷2, num_h]
+            let k_half_1 = k.slice(
+                SliceConfig {
+                    starts: vec![0, 0],
+                    limits: vec![self.num_i / 2, self.num_k],
+                    strides: vec![1, 1],
+                },
+                engine,
+            )?; // [num_i÷2, num_k]
+
+            let q_half_2 = q.slice(
+                SliceConfig {
+                    starts: vec![self.num_i / 2, 0],
+                    limits: vec![self.num_i, self.num_h],
+                    strides: vec![1, 1],
+                },
+                engine,
+            )?; // [num_i÷2, num_h]
+            let k_half_2 = k.slice(
+                SliceConfig {
+                    starts: vec![self.num_i / 2, 0],
+                    limits: vec![self.num_i, self.num_k],
+                    strides: vec![1, 1],
+                },
+                engine,
+            )?; // [num_i÷2, num_k]
+
+            let q_rotated = Tensor::concatenate(&[&q_half_2.neg(engine)?, &q_half_1], 0, engine)?; // [num_i, num_h]
+            let k_rotated = Tensor::concatenate(&[&k_half_2.neg(engine)?, &k_half_1], 0, engine)?; // [num_i, num_k]
+
+            let q = q
+                .mul(&cos_vec, engine)?
+                .add(&q_rotated.mul(&sin_vec, engine)?, engine)?; // [num_i, num_h]
+            let k = k
+                .mul(&cos_vec, engine)?
+                .add(&k_rotated.mul(&sin_vec, engine)?, engine)?; // [num_i, num_k]
+
+            let k = k.reshape(&[self.num_i, 1, self.num_k], engine)?; // [num_i, 1, num_k]
+            let v = v.reshape(&[self.num_i, 1, self.num_k], engine)?; // [num_i, 1, num_k]
+
+            let num_p = position + 1;
+
+            cache.k = Tensor::concatenate(&[&cache.k, &k], 1, engine)?; // [num_i, num_p, num_k]
+            cache.v = Tensor::concatenate(&[&cache.v, &v], 1, engine)?; // [num_i, num_p, num_k]
+
+            let k = cache.k.broadcast_in_dim(
+                &[self.num_i, num_p, self.num_h / self.num_k, self.num_k],
+                &[0, 1, 3],
+                engine,
+            )?; // [num_i, num_p, num_h÷num_k, num_k]
+            let v = cache.v.broadcast_in_dim(
+                &[self.num_i, num_p, self.num_h / self.num_k, self.num_k],
+                &[0, 1, 3],
+                engine,
+            )?; // [num_i, num_p, num_h÷num_k, num_k]
+
+            let k = k.reshape(&[self.num_i, num_p, self.num_h], engine)?; // [num_i, num_p, num_h]
+            let v = v.reshape(&[self.num_i, num_p, self.num_h], engine)?; // [num_i, num_p, num_h]
+
+            let y = [&q, &k].einsum("ih,iph->ph", engine)?; // [num_p, num_h]
+            let y = y.scale_real(1.0 / (self.num_i as f64).sqrt(), engine)?; // [num_p, num_h]
+            let y = y.softmax(0, engine)?; // [num_p, num_h]
+            let y = [&y, &v].einsum("ph,iph->ih", engine)?; // [num_i, num_h]
+            let y = y.reshape(&[self.num_e], engine)?; // [num_e]
+
+            let y = [&y, &layer.o_proj].einsum("e,eE->E", engine)?; // [num_e]
+
+            x = x.add(&y, engine)?; // [num_e]
+
+            let y = x.rms_norm(
+                0,
+                Some(&layer.post_attention_layernorm),
+                None,
+                self.rms_norm_eps,
+                engine,
+            )?; // [num_e]
+
+            let z = [&y, &layer.gate_proj].einsum("e,ef->f", engine)?; // [num_f]
+            let z = z.silu(engine)?; // [num_f]
+            let y = [&y, &layer.up_proj].einsum("e,ef->f", engine)?; // [num_f]
+            let y = y.mul(&z, engine)?; // [num_f]
+            let y = [&y, &layer.down_proj].einsum("f,fe->e", engine)?; // [num_e]
+
+            x = x.add(&y, engine)?; // [num_e]
+        }
+
+        let x = x.rms_norm(0, Some(&self.norm), None, self.rms_norm_eps, engine)?; // [num_e]
+
+        let x = [&x, &self.lm_head].einsum("e,ev->v", engine)?; // [num_v]
+
+        Ok(x)
     }
 }
 
@@ -275,161 +429,4 @@ fn decode(token: &str, decoder: &mut IncrementalUtf8Decoder) -> String {
         // `token` is an ordinary token.
         format!("{}{}", decoder.flush(), token.replace("\u{2581}", " "))
     }
-}
-
-struct Cache {
-    k: Tensor,
-    v: Tensor,
-}
-
-fn transformer(
-    caches: &mut Vec<Cache>,
-    token_id: usize,
-    position: usize,
-    model: &Model,
-    engine: &mut CpuEngine,
-) -> Result<Tensor, Box<dyn Error>> {
-    let x = Tensor::from_vec_col_major(
-        vec![model.num_i / 2],
-        (0..(model.num_i / 2)).map(|a| a as f32).collect(),
-    )?; // [num_i÷2]
-    let x = x.scale_real(-2.0 / (model.num_i as f64), engine)?; // [num_i÷2]
-    let x = Tensor::from_vec_col_major(vec![1], vec![model.rope_theta])?.pow(&x, engine)?; // [num_i÷2]
-    let x = x.scale_real(position as f64, engine)?; // [num_i÷2]
-
-    let cos_vec = x.cos(engine)?; // [num_i÷2]
-    let sin_vec = x.sin(engine)?; // [num_i÷2]
-
-    let cos_vec = cos_vec.broadcast_in_dim(&[model.num_i / 2, 2], &[0], engine)?; // [num_i÷2, 2]
-    let sin_vec = sin_vec.broadcast_in_dim(&[model.num_i / 2, 2], &[0], engine)?; // [num_i÷2, 2]
-
-    let cos_vec = cos_vec.reshape(&[model.num_i, 1], engine)?; // [num_i, 1]
-    let sin_vec = sin_vec.reshape(&[model.num_i, 1], engine)?; // [num_i, 1]
-
-    let x = model.embed_tokens.slice(
-        SliceConfig {
-            starts: vec![0, token_id],
-            limits: vec![model.num_e, token_id + 1],
-            strides: vec![1, 1],
-        },
-        engine,
-    )?; // [num_e, 1]
-    let mut x = x.reshape(&[model.num_e], engine)?; // [num_e]
-
-    for (layer, cache) in zip(&model.layers, caches) {
-        let y = x.rms_norm(
-            0,
-            Some(&layer.input_layernorm),
-            None,
-            model.rms_norm_eps,
-            engine,
-        )?; // [num_e]
-
-        // num_j is num_i*num_k.
-        let q = [&y, &layer.q_proj].einsum("e,eE->E", engine)?; // [num_e]
-        let k = [&y, &layer.k_proj].einsum("e,ej->j", engine)?; // [num_j]
-        let v = [&y, &layer.v_proj].einsum("e,ej->j", engine)?; // [num_j]
-
-        let q = q.reshape(&[model.num_i, model.num_h], engine)?; // [num_i, num_h]
-        let k = k.reshape(&[model.num_i, model.num_k], engine)?; // [num_i, num_k]
-        let v = v.reshape(&[model.num_i, model.num_k], engine)?; // [num_i, num_k]
-
-        let q_half_1 = q.slice(
-            SliceConfig {
-                starts: vec![0, 0],
-                limits: vec![model.num_i / 2, model.num_h],
-                strides: vec![1, 1],
-            },
-            engine,
-        )?; // [num_i÷2, num_h]
-        let k_half_1 = k.slice(
-            SliceConfig {
-                starts: vec![0, 0],
-                limits: vec![model.num_i / 2, model.num_k],
-                strides: vec![1, 1],
-            },
-            engine,
-        )?; // [num_i÷2, num_k]
-
-        let q_half_2 = q.slice(
-            SliceConfig {
-                starts: vec![model.num_i / 2, 0],
-                limits: vec![model.num_i, model.num_h],
-                strides: vec![1, 1],
-            },
-            engine,
-        )?; // [num_i÷2, num_h]
-        let k_half_2 = k.slice(
-            SliceConfig {
-                starts: vec![model.num_i / 2, 0],
-                limits: vec![model.num_i, model.num_k],
-                strides: vec![1, 1],
-            },
-            engine,
-        )?; // [num_i÷2, num_k]
-
-        let q_rotated = Tensor::concatenate(&[&q_half_2.neg(engine)?, &q_half_1], 0, engine)?; // [num_i, num_h]
-        let k_rotated = Tensor::concatenate(&[&k_half_2.neg(engine)?, &k_half_1], 0, engine)?; // [num_i, num_k]
-
-        let q = q
-            .mul(&cos_vec, engine)?
-            .add(&q_rotated.mul(&sin_vec, engine)?, engine)?; // [num_i, num_h]
-        let k = k
-            .mul(&cos_vec, engine)?
-            .add(&k_rotated.mul(&sin_vec, engine)?, engine)?; // [num_i, num_k]
-
-        let k = k.reshape(&[model.num_i, 1, model.num_k], engine)?; // [num_i, 1, num_k]
-        let v = v.reshape(&[model.num_i, 1, model.num_k], engine)?; // [num_i, 1, num_k]
-
-        let num_p = position + 1;
-
-        cache.k = Tensor::concatenate(&[&cache.k, &k], 1, engine)?; // [num_i, num_p, num_k]
-        cache.v = Tensor::concatenate(&[&cache.v, &v], 1, engine)?; // [num_i, num_p, num_k]
-
-        let k = cache.k.broadcast_in_dim(
-            &[model.num_i, num_p, model.num_h / model.num_k, model.num_k],
-            &[0, 1, 3],
-            engine,
-        )?; // [num_i, num_p, num_h÷num_k, num_k]
-        let v = cache.v.broadcast_in_dim(
-            &[model.num_i, num_p, model.num_h / model.num_k, model.num_k],
-            &[0, 1, 3],
-            engine,
-        )?; // [num_i, num_p, num_h÷num_k, num_k]
-
-        let k = k.reshape(&[model.num_i, num_p, model.num_h], engine)?; // [num_i, num_p, num_h]
-        let v = v.reshape(&[model.num_i, num_p, model.num_h], engine)?; // [num_i, num_p, num_h]
-
-        let y = [&q, &k].einsum("ih,iph->ph", engine)?; // [num_p, num_h]
-        let y = y.scale_real(1.0 / (model.num_i as f64).sqrt(), engine)?; // [num_p, num_h]
-        let y = y.softmax(0, engine)?; // [num_p, num_h]
-        let y = [&y, &v].einsum("ph,iph->ih", engine)?; // [num_i, num_h]
-        let y = y.reshape(&[model.num_e], engine)?; // [num_e]
-
-        let y = [&y, &layer.o_proj].einsum("e,eE->E", engine)?; // [num_e]
-
-        x = x.add(&y, engine)?; // [num_e]
-
-        let y = x.rms_norm(
-            0,
-            Some(&layer.post_attention_layernorm),
-            None,
-            model.rms_norm_eps,
-            engine,
-        )?; // [num_e]
-
-        let z = [&y, &layer.gate_proj].einsum("e,ef->f", engine)?; // [num_f]
-        let z = z.silu(engine)?; // [num_f]
-        let y = [&y, &layer.up_proj].einsum("e,ef->f", engine)?; // [num_f]
-        let y = y.mul(&z, engine)?; // [num_f]
-        let y = [&y, &layer.down_proj].einsum("f,fe->e", engine)?; // [num_e]
-
-        x = x.add(&y, engine)?; // [num_e]
-    }
-
-    let x = x.rms_norm(0, Some(&model.norm), None, model.rms_norm_eps, engine)?; // [num_e]
-
-    let x = [&x, &model.lm_head].einsum("e,ev->v", engine)?; // [num_v]
-
-    Ok(x)
 }

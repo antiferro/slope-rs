@@ -29,78 +29,9 @@ use crate::sampler::sample_next_token_id;
 use crate::statistics::Statistics;
 use crate::tokenizer::Tokenizer;
 
-// TODO: argument order
-pub fn run(
-    temperature: f64,
-    top_p: f64,
-    tensors: HashMap<String, Tensor>,
-    config: Value,
-    tokenizer: Tokenizer,
-) -> Result<(), Box<dyn Error>> {
-    // TODO: reduce `?`
-    let model = Model::from_files(config, tensors)?;
-
-    print!("> ");
-    std::io::stdout().flush()?;
-    let mut prompt = String::new();
-    std::io::stdin().read_line(&mut prompt)?;
-    prompt.pop(); // Remove new line at the end of the string.
-    println!("{prompt:?}");
-    let prompt_token_ids = tokenize(&prompt, &tokenizer);
-
-    let mut token_id = 0usize;
-    let mut incremental_utf8_decoder = IncrementalUtf8Decoder::new();
-    let mut engine = CpuEngine::serial();
-
-    let mut caches = Vec::new();
-    for _ in &model.layers {
-        let cache = Cache {
-            k: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_h], vec![])?,
-            v: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_h], vec![])?,
-        };
-        caches.push(cache)
-    }
-
-    let mut statistics = Statistics::new();
-    let mut stop_reason = "stop generating because the context size is reached.";
-    for position in 0..model.n_ctx {
-        if position < prompt_token_ids.len() {
-            token_id = prompt_token_ids[position];
-            statistics.num_prompted_tokens += 1;
-
-            let decoded = decode(
-                &tokenizer.token_id_to_token[&token_id],
-                &mut incremental_utf8_decoder,
-            );
-            print!("\x1b[1;90m{decoded}\x1b[22;39m");
-            std::io::stdout().flush()?;
-        }
-
-        let x = transformer(&mut caches, token_id, position, &model, &mut engine)?;
-        statistics.num_processed_tokens += 1;
-
-        if position >= prompt_token_ids.len() - 1 {
-            token_id = sample_next_token_id(&x, temperature, top_p, &mut engine).unwrap();
-            statistics.num_generated_tokens += 1;
-
-            if token_id == model.eos_token_id {
-                stop_reason = "Stop generating because end-of-string token is generated.";
-                break;
-            } else {
-                let decoded = decode(
-                    &tokenizer.token_id_to_token[&token_id],
-                    &mut incremental_utf8_decoder,
-                );
-                print!("\x1b[1m{decoded}\x1b[22m");
-                std::io::stdout().flush()?;
-            }
-        }
-    }
-    println!();
-    println!("\x1b[90m{stop_reason}\x1b[39m");
-    statistics.print();
-
-    Ok(())
+struct Cache {
+    k: Tensor,
+    v: Tensor,
 }
 
 struct Layer {
@@ -137,7 +68,7 @@ impl Layer {
     }
 }
 
-struct Model {
+pub struct Model {
     eos_token_id: usize,
 
     num_e: usize,
@@ -155,7 +86,7 @@ struct Model {
 }
 
 impl Model {
-    fn from_files(config: Value, tensors: HashMap<String, Tensor>) -> Result<Self, Box<dyn Error>> {
+    pub fn new(config: Value, tensors: HashMap<String, Tensor>) -> Result<Self, Box<dyn Error>> {
         let num_e = config.get("n_embd").unwrap().as_u64().unwrap() as usize;
         let num_h = config.get("n_head").unwrap().as_u64().unwrap() as usize;
         let num_i = num_e / num_h;
@@ -183,6 +114,191 @@ impl Model {
             ln_f_bias: tensors["ln_f.bias"].duplicate()?,
         };
         Ok(model)
+    }
+
+    pub fn run(
+        &self,
+        tokenizer: Tokenizer,
+        temperature: f64,
+        top_p: f64,
+    ) -> Result<(), Box<dyn Error>> {
+        print!("> ");
+        std::io::stdout().flush()?;
+        let mut prompt = String::new();
+        std::io::stdin().read_line(&mut prompt)?;
+        prompt.pop(); // Remove new line at the end of the string.
+        println!("{prompt:?}");
+        let prompt_token_ids = tokenize(&prompt, &tokenizer);
+
+        let mut token_id = 0usize;
+        let mut incremental_utf8_decoder = IncrementalUtf8Decoder::new();
+        let mut engine = CpuEngine::serial();
+
+        let mut caches = Vec::new();
+        for _ in &self.layers {
+            let cache = Cache {
+                k: Tensor::from_vec_col_major::<f32>(vec![self.num_i, 0, self.num_h], vec![])?,
+                v: Tensor::from_vec_col_major::<f32>(vec![self.num_i, 0, self.num_h], vec![])?,
+            };
+            caches.push(cache)
+        }
+
+        let mut statistics = Statistics::new();
+        let mut stop_reason = "stop generating because the context size is reached.";
+        for position in 0..self.n_ctx {
+            if position < prompt_token_ids.len() {
+                token_id = prompt_token_ids[position];
+                statistics.num_prompted_tokens += 1;
+
+                let decoded = decode(
+                    &tokenizer.token_id_to_token[&token_id],
+                    &mut incremental_utf8_decoder,
+                );
+                print!("\x1b[1;90m{decoded}\x1b[22;39m");
+                std::io::stdout().flush()?;
+            }
+
+            let x = self.transformer(token_id, position, &mut caches, &mut engine)?;
+            statistics.num_processed_tokens += 1;
+
+            if position >= prompt_token_ids.len() - 1 {
+                token_id = sample_next_token_id(&x, temperature, top_p, &mut engine).unwrap();
+                statistics.num_generated_tokens += 1;
+
+                if token_id == self.eos_token_id {
+                    stop_reason = "Stop generating because end-of-string token is generated.";
+                    break;
+                } else {
+                    let decoded = decode(
+                        &tokenizer.token_id_to_token[&token_id],
+                        &mut incremental_utf8_decoder,
+                    );
+                    print!("\x1b[1m{decoded}\x1b[22m");
+                    std::io::stdout().flush()?;
+                }
+            }
+        }
+        println!();
+        println!("\x1b[90m{stop_reason}\x1b[39m");
+        statistics.print();
+
+        Ok(())
+    }
+
+    fn transformer(
+        &self,
+        token_id: usize,
+        position: usize,
+        caches: &mut [Cache],
+        engine: &mut CpuEngine,
+    ) -> Result<Tensor, Box<dyn Error>> {
+        let token_embedding = self.wte_weight.slice(
+            SliceConfig {
+                starts: vec![0, token_id],
+                limits: vec![self.num_e, token_id + 1],
+                strides: vec![1, 1],
+            },
+            engine,
+        )?; // [num_e, 1]
+        let token_embedding = token_embedding.reshape(&[self.num_e], engine)?; // [num_e]
+
+        let position_embedding = self.wpe_weight.slice(
+            SliceConfig {
+                starts: vec![0, position],
+                limits: vec![self.num_e, position + 1],
+                strides: vec![1, 1],
+            },
+            engine,
+        )?; // [num_e, 1]
+        let position_embedding = position_embedding.reshape(&[self.num_e], engine)?; // [num_e]
+
+        let mut x = token_embedding.add(&position_embedding, engine)?; // [num_e]
+
+        for (layer, cache) in zip(&self.layers, caches) {
+            let y = x.layer_norm(
+                0,
+                Some(&layer.ln_1_weight),
+                Some(&layer.ln_1_bias),
+                self.layer_norm_epsilon,
+                engine,
+            )?; // [num_e]
+
+            // num_q is num_e*3.
+            let y = [&y, &layer.attn_c_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
+            let y = y.add(&layer.attn_c_attn_bias, engine)?; // [num_q]
+            let y = y.reshape(&[self.num_e, 3], engine)?; // [num_e, 3]
+
+            let q = y.slice(
+                SliceConfig {
+                    starts: vec![0, 0],
+                    limits: vec![self.num_e, 1],
+                    strides: vec![1, 1],
+                },
+                engine,
+            )?; // [num_e, 1]
+            let k = y.slice(
+                SliceConfig {
+                    starts: vec![0, 1],
+                    limits: vec![self.num_e, 2],
+                    strides: vec![1, 1],
+                },
+                engine,
+            )?; // [num_e, 1]
+            let v = y.slice(
+                SliceConfig {
+                    starts: vec![0, 2],
+                    limits: vec![self.num_e, 3],
+                    strides: vec![1, 1],
+                },
+                engine,
+            )?; // [num_e, 1]
+
+            let q = q.reshape(&[self.num_i, self.num_h], engine)?; // [num_i, num_h]
+            let k = k.reshape(&[self.num_i, 1, self.num_h], engine)?; // [num_i, 1, num_h]
+            let v = v.reshape(&[self.num_i, 1, self.num_h], engine)?; // [num_i, 1, num_h]
+
+            // num_p is `position + 1`.
+            cache.k = Tensor::concatenate(&[&cache.k, &k], 1, engine)?; // [num_i, num_p, num_h]
+            cache.v = Tensor::concatenate(&[&cache.v, &v], 1, engine)?; // [num_i, num_p, num_h]
+
+            let y = [&q, &cache.k].einsum("ih,iph->ph", engine)?; // [num_p, num_h]
+            let y = y.scale_real(1.0 / (self.num_i as f64).sqrt(), engine)?; // [num_p, num_h]
+            let y = y.softmax(0, engine)?; // [num_p, num_h]
+            let y = [&y, &cache.v].einsum("ph,iph->ih", engine)?; // [num_i, num_h]
+            let y = y.reshape(&[self.num_e], engine)?; // [num_e]
+            let y = [&y, &layer.attn_c_proj_weight].einsum("e,Ee->E", engine)?; // [num_e]
+            let y = y.add(&layer.attn_c_proj_bias, engine)?; // [num_e]
+
+            x = x.add(&y, engine)?; // [num_e]
+
+            let y = x.layer_norm(
+                0,
+                Some(&layer.ln_2_weight),
+                Some(&layer.ln_2_bias),
+                self.layer_norm_epsilon,
+                engine,
+            )?; // [num_e]
+
+            let y = [&y, &layer.mlp_c_fc_weight].einsum("e,fe->f", engine)?; // [num_f]
+            let y = y.add(&layer.mlp_c_fc_bias, engine)?; // [num_f]
+            let y = y.gelu_tanh(engine)?; // [num_f]
+            let y = [&y, &layer.mlp_c_proj_weight].einsum("f,ef->e", engine)?; // [num_e]
+            let y = y.add(&layer.mlp_c_proj_bias, engine)?; // [num_e]
+
+            x = x.add(&y, engine)?; // [num_e]
+        }
+
+        let x = x.layer_norm(
+            0,
+            Some(&self.ln_f_weight),
+            Some(&self.ln_f_bias),
+            self.layer_norm_epsilon,
+            engine,
+        )?; // [num_e]
+
+        let x = [&x, &self.wte_weight].einsum("e,ev->v", engine)?; // [num_v]
+
+        Ok(x)
     }
 }
 
@@ -247,125 +363,4 @@ fn decode(encoded_text: &str, incremental_utf8_decoder: &mut IncrementalUtf8Deco
         .collect();
 
     incremental_utf8_decoder.decode(new_buffer)
-}
-
-struct Cache {
-    k: Tensor,
-    v: Tensor,
-}
-
-fn transformer(
-    caches: &mut [Cache],
-    token_id: usize,
-    position: usize,
-    model: &Model,
-    engine: &mut CpuEngine,
-) -> Result<Tensor, Box<dyn Error>> {
-    let token_embedding = model.wte_weight.slice(
-        SliceConfig {
-            starts: vec![0, token_id],
-            limits: vec![model.num_e, token_id + 1],
-            strides: vec![1, 1],
-        },
-        engine,
-    )?; // [num_e, 1]
-    let token_embedding = token_embedding.reshape(&[model.num_e], engine)?; // [num_e]
-
-    let position_embedding = model.wpe_weight.slice(
-        SliceConfig {
-            starts: vec![0, position],
-            limits: vec![model.num_e, position + 1],
-            strides: vec![1, 1],
-        },
-        engine,
-    )?; // [num_e, 1]
-    let position_embedding = position_embedding.reshape(&[model.num_e], engine)?; // [num_e]
-
-    let mut x = token_embedding.add(&position_embedding, engine)?; // [num_e]
-
-    for (layer, cache) in zip(&model.layers, caches) {
-        let y = x.layer_norm(
-            0,
-            Some(&layer.ln_1_weight),
-            Some(&layer.ln_1_bias),
-            model.layer_norm_epsilon,
-            engine,
-        )?; // [num_e]
-
-        // num_q is num_e*3.
-        let y = [&y, &layer.attn_c_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
-        let y = y.add(&layer.attn_c_attn_bias, engine)?; // [num_q]
-        let y = y.reshape(&[model.num_e, 3], engine)?; // [num_e, 3]
-
-        let q = y.slice(
-            SliceConfig {
-                starts: vec![0, 0],
-                limits: vec![model.num_e, 1],
-                strides: vec![1, 1],
-            },
-            engine,
-        )?; // [num_e, 1]
-        let k = y.slice(
-            SliceConfig {
-                starts: vec![0, 1],
-                limits: vec![model.num_e, 2],
-                strides: vec![1, 1],
-            },
-            engine,
-        )?; // [num_e, 1]
-        let v = y.slice(
-            SliceConfig {
-                starts: vec![0, 2],
-                limits: vec![model.num_e, 3],
-                strides: vec![1, 1],
-            },
-            engine,
-        )?; // [num_e, 1]
-
-        let q = q.reshape(&[model.num_i, model.num_h], engine)?; // [num_i, num_h]
-        let k = k.reshape(&[model.num_i, 1, model.num_h], engine)?; // [num_i, 1, num_h]
-        let v = v.reshape(&[model.num_i, 1, model.num_h], engine)?; // [num_i, 1, num_h]
-
-        // num_p is `position + 1`.
-        cache.k = Tensor::concatenate(&[&cache.k, &k], 1, engine)?; // [num_i, num_p, num_h]
-        cache.v = Tensor::concatenate(&[&cache.v, &v], 1, engine)?; // [num_i, num_p, num_h]
-
-        let y = [&q, &cache.k].einsum("ih,iph->ph", engine)?; // [num_p, num_h]
-        let y = y.scale_real(1.0 / (model.num_i as f64).sqrt(), engine)?; // [num_p, num_h]
-        let y = y.softmax(0, engine)?; // [num_p, num_h]
-        let y = [&y, &cache.v].einsum("ph,iph->ih", engine)?; // [num_i, num_h]
-        let y = y.reshape(&[model.num_e], engine)?; // [num_e]
-        let y = [&y, &layer.attn_c_proj_weight].einsum("e,Ee->E", engine)?; // [num_e]
-        let y = y.add(&layer.attn_c_proj_bias, engine)?; // [num_e]
-
-        x = x.add(&y, engine)?; // [num_e]
-
-        let y = x.layer_norm(
-            0,
-            Some(&layer.ln_2_weight),
-            Some(&layer.ln_2_bias),
-            model.layer_norm_epsilon,
-            engine,
-        )?; // [num_e]
-
-        let y = [&y, &layer.mlp_c_fc_weight].einsum("e,fe->f", engine)?; // [num_f]
-        let y = y.add(&layer.mlp_c_fc_bias, engine)?; // [num_f]
-        let y = y.gelu_tanh(engine)?; // [num_f]
-        let y = [&y, &layer.mlp_c_proj_weight].einsum("f,ef->e", engine)?; // [num_e]
-        let y = y.add(&layer.mlp_c_proj_bias, engine)?; // [num_e]
-
-        x = x.add(&y, engine)?; // [num_e]
-    }
-
-    let x = x.layer_norm(
-        0,
-        Some(&model.ln_f_weight),
-        Some(&model.ln_f_bias),
-        model.layer_norm_epsilon,
-        engine,
-    )?; // [num_e]
-
-    let x = [&x, &model.wte_weight].einsum("e,ev->v", engine)?; // [num_v]
-
-    Ok(x)
 }
