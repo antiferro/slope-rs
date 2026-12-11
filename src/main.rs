@@ -36,7 +36,6 @@ struct Arguments<'a> {
     temperature: f64,
     top_p: f64,
     model_dir: &'a Path,
-    prompt: Option<&'a String>,
 }
 
 // <path/to/binary>
@@ -84,14 +83,6 @@ fn main() -> Result<(), Box<dyn Error>> {
     let model_dir = Path::new(args.get(i).unwrap());
     i += 1;
 
-    let prompt = match args.get(i) {
-        Some(prompt) => {
-            i += 1;
-            Some(prompt)
-        }
-        None => None,
-    };
-
     if i != args.len() {
         println!("wrong length");
     }
@@ -100,13 +91,11 @@ fn main() -> Result<(), Box<dyn Error>> {
     println!("{temperature:?}");
     println!("{top_p:?}");
     println!("{model_dir:?}");
-    println!("{prompt:?}");
 
     let arguments = Arguments {
         temperature,
         top_p,
         model_dir,
-        prompt,
     };
 
     let config: Value = {
@@ -122,20 +111,15 @@ fn main() -> Result<(), Box<dyn Error>> {
     let architecture = config.get("model_type").unwrap().as_str().unwrap();
     match architecture {
         "gpt2" => {
-            let prompt = arguments.prompt.unwrap();
             crate::gpt2::run(
                 arguments.temperature,
                 arguments.top_p,
-                prompt,
                 arguments.model_dir,
                 &config,
                 &tokenizer,
             )?;
         }
         "llama" => {
-            if prompt.is_some() {
-                panic!("prompt should be blank!");
-            }
             crate::llama::run(
                 arguments.temperature,
                 arguments.top_p,

@@ -33,15 +33,73 @@ use crate::tokenizer::Tokenizer;
 pub fn run(
     temperature: f64,
     top_p: f64,
-    prompt: &str,
     model_dir: &Path,
     config: &Value,
     tokenizer: &Tokenizer,
 ) -> Result<(), Box<dyn Error>> {
     // TODO: reduce `?`
     let model = Model::from_files(model_dir, config)?;
-    let prompt_token_ids = tokenize(prompt, tokenizer);
-    generate(prompt_token_ids, tokenizer, &model, temperature, top_p)?;
+
+    print!("> ");
+    std::io::stdout().flush()?;
+    let mut prompt = String::new();
+    std::io::stdin().read_line(&mut prompt)?;
+    prompt.pop(); // Remove new line at the end of the string.
+    println!("{prompt:?}");
+    let prompt_token_ids = tokenize(&prompt, tokenizer);
+
+    let mut token_id = 0usize;
+    let mut incremental_utf8_decoder = IncrementalUtf8Decoder::new();
+    let mut engine = CpuEngine::serial();
+
+    let mut caches = Vec::new();
+    for _ in &model.layers {
+        let cache = Cache {
+            k: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_h], vec![])?,
+            v: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_h], vec![])?,
+        };
+        caches.push(cache)
+    }
+
+    let mut statistics = Statistics::new();
+    let mut stop_reason = "stop generating because the context size is reached.";
+    for position in 0..model.n_ctx {
+        if position < prompt_token_ids.len() {
+            token_id = prompt_token_ids[position];
+            statistics.num_prompted_tokens += 1;
+
+            let decoded = decode(
+                &tokenizer.token_id_to_token[&token_id],
+                &mut incremental_utf8_decoder,
+            );
+            print!("\x1b[1;90m{decoded}\x1b[22;39m");
+            std::io::stdout().flush()?;
+        }
+
+        let x = transformer(&mut caches, token_id, position, &model, &mut engine)?;
+        statistics.num_processed_tokens += 1;
+
+        if position >= prompt_token_ids.len() - 1 {
+            token_id = sample_next_token_id(&x, temperature, top_p, &mut engine).unwrap();
+            statistics.num_generated_tokens += 1;
+
+            if token_id == model.eos_token_id {
+                stop_reason = "Stop generating because end-of-string token is generated.";
+                break;
+            } else {
+                let decoded = decode(
+                    &tokenizer.token_id_to_token[&token_id],
+                    &mut incremental_utf8_decoder,
+                );
+                print!("\x1b[1m{decoded}\x1b[22m");
+                std::io::stdout().flush()?;
+            }
+        }
+    }
+    println!();
+    println!("\x1b[90m{stop_reason}\x1b[39m");
+    statistics.print();
+
     Ok(())
 }
 
@@ -134,9 +192,6 @@ impl Model {
 }
 
 fn tokenize(prompt: &str, tokenizer: &Tokenizer) -> Vec<usize> {
-    // Split `input` by "\n" and " " and get `chunks`.
-    // "\n" is a `chunk` by itself.
-    // " " is attached to the next word.
     let mut chunks = Vec::new();
     for (i_line, line) in prompt.split("\n").enumerate() {
         if i_line >= 1 {
@@ -151,7 +206,6 @@ fn tokenize(prompt: &str, tokenizer: &Tokenizer) -> Vec<usize> {
             }
         }
     }
-
     let chunks: Vec<String> = chunks.iter().map(|chunk| encode(chunk)).collect();
 
     let tokens = tokenizer.byte_pair_encode(chunks);
@@ -162,14 +216,6 @@ fn tokenize(prompt: &str, tokenizer: &Tokenizer) -> Vec<usize> {
 
     // TODO: Empty handling
 }
-
-// Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ
-// Ġ                                                                             Ġ
-// Ġ I learned that what I personally used to call "GPT-2's unique encoding"     Ġ
-// Ġ is named "ByteLevel" encoding.                                              Ġ
-// Ġ https://huggingface.co/docs/tokenizers/v0.23.2/en/components#pre-tokenizers Ġ
-// Ġ                                                                             Ġ
-// Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ Ġ
 
 fn encode(text: &str) -> String {
     text.bytes()
@@ -211,68 +257,6 @@ fn decode(encoded_text: &str, incremental_utf8_decoder: &mut IncrementalUtf8Deco
 struct Cache {
     k: Tensor,
     v: Tensor,
-}
-
-fn generate(
-    prompt_token_ids: Vec<usize>,
-    tokenizer: &Tokenizer,
-    model: &Model,
-    temperature: f64,
-    top_p: f64,
-) -> Result<(), Box<dyn Error>> {
-    let mut token_id = 0usize;
-    let mut incremental_utf8_decoder = IncrementalUtf8Decoder::new();
-    let mut engine = CpuEngine::serial();
-
-    let mut caches = Vec::new();
-    for _ in &model.layers {
-        let cache = Cache {
-            k: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_h], vec![])?,
-            v: Tensor::from_vec_col_major::<f32>(vec![model.num_i, 0, model.num_h], vec![])?,
-        };
-        caches.push(cache)
-    }
-
-    let mut statistics = Statistics::new();
-    let mut stop_reason = "stop generating because the context size is reached.";
-    for position in 0..model.n_ctx {
-        if position < prompt_token_ids.len() {
-            token_id = prompt_token_ids[position];
-            statistics.num_prompted_tokens += 1;
-
-            let decoded = decode(
-                &tokenizer.token_id_to_token[&token_id],
-                &mut incremental_utf8_decoder,
-            );
-            print!("\x1b[1;90m{decoded}\x1b[22;39m");
-            std::io::stdout().flush()?;
-        }
-
-        let x = transformer(&mut caches, token_id, position, model, &mut engine)?;
-        statistics.num_processed_tokens += 1;
-
-        if position >= prompt_token_ids.len() - 1 {
-            token_id = sample_next_token_id(&x, temperature, top_p, &mut engine).unwrap();
-            statistics.num_generated_tokens += 1;
-
-            if token_id == model.eos_token_id {
-                stop_reason = "Stop generating because end-of-string token is generated.";
-                break;
-            } else {
-                let decoded = decode(
-                    &tokenizer.token_id_to_token[&token_id],
-                    &mut incremental_utf8_decoder,
-                );
-                print!("\x1b[1m{decoded}\x1b[22m");
-                std::io::stdout().flush()?;
-            }
-        }
-    }
-    println!();
-    println!("\x1b[90m{stop_reason}\x1b[39m");
-    statistics.print();
-
-    Ok(())
 }
 
 fn transformer(
