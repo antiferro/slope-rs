@@ -130,6 +130,10 @@ impl Model {
         println!("{prompt:?}");
         let prompt_token_ids = tokenize(&prompt, &tokenizer);
 
+        if prompt_token_ids.is_empty() {
+            panic!("provide prompt!!!")
+        }
+
         let mut token_id = 0usize;
         let mut incremental_utf8_decoder = IncrementalUtf8Decoder::new();
         let mut engine = CpuEngine::serial();
@@ -310,37 +314,37 @@ fn tokenize(prompt: &str, tokenizer: &Tokenizer) -> Vec<usize> {
         }
 
         for (i_word, word) in line.split(" ").enumerate() {
-            if i_word == 0 && !word.is_empty() {
-                chunks.push(String::from(word));
+            let text = if i_word == 0 && !word.is_empty() {
+                String::from(word)
             } else if i_word >= 1 {
-                chunks.push(format!(" {word}"));
-            }
+                format!(" {word}")
+            } else {
+                continue;
+            };
+
+            let chunk = text
+                .bytes()
+                .map(|utf8_byte| {
+                    let encoded = match utf8_byte {
+                        0x00..=0x20 => (utf8_byte as u32) + 0x0100, // 0x0100..=0x0120
+                        0x21..=0x7E => utf8_byte as u32,            // 0x0021..=0x007E
+                        0x7F..=0xA0 => (utf8_byte as u32) + 0x00A2, // 0x0121..=0x0142
+                        0xA1..=0xAC => utf8_byte as u32,            // 0x00A1..=0x00AC
+                        0xAD => 0x0143,                             // 0x0143 (0xAD is SOFT HYPHEN)
+                        0xAE..=0xFF => utf8_byte as u32,            // 0x00AE..=0x00FF
+                    };
+                    char::from_u32(encoded).unwrap()
+                })
+                .collect();
+
+            chunks.push(chunk);
         }
     }
-    let chunks: Vec<String> = chunks.iter().map(|chunk| encode(chunk)).collect();
 
     let tokens = tokenizer.byte_pair_encode(chunks);
     tokens
         .iter()
         .map(|token| tokenizer.token_to_token_id[token])
-        .collect()
-
-    // TODO: Empty handling
-}
-
-fn encode(text: &str) -> String {
-    text.bytes()
-        .map(|utf8_byte| {
-            let encoded = match utf8_byte {
-                0x00..=0x20 => (utf8_byte as u32) + 0x0100, // 0x0100..=0x0120
-                0x21..=0x7E => utf8_byte as u32,            // 0x0021..=0x007E
-                0x7F..=0xA0 => (utf8_byte as u32) + 0x00A2, // 0x0121..=0x0142
-                0xA1..=0xAC => utf8_byte as u32,            // 0x00A1..=0x00AC
-                0xAD => 0x0143,                             // 0x0143 (0xAD is SOFT HYPHEN)
-                0xAE..=0xFF => utf8_byte as u32,            // 0x00AE..=0x00FF
-            };
-            char::from_u32(encoded).unwrap()
-        })
         .collect()
 }
 
