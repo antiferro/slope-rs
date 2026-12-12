@@ -212,7 +212,7 @@ impl Model {
         position: usize,
         caches: &mut Vec<Cache>,
         engine: &mut CpuEngine,
-    ) -> Result<Tensor, Box<dyn Error>> {
+    ) -> Result<Tensor, tenferro_tensor::Error> {
         let x = Tensor::from_vec_col_major(
             vec![self.num_i / 2],
             (0..(self.num_i / 2)).map(|a| a as f32).collect(),

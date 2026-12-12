@@ -206,7 +206,11 @@ impl Model {
         position: usize,
         caches: &mut [Cache],
         engine: &mut CpuEngine,
-    ) -> Result<Tensor, Box<dyn Error>> {
+    ) -> Result<Tensor, tenferro_tensor::Error> {
+        // Wait, I just noticed there are "into" op variants like `add_into`!
+        // by reading `cargo doc` of tenferro
+        // It doesn't return new tensor; It overwrite existing tensor!
+        // It may be helpful. I'm not sure though at this point.
         let token_embedding = self.wte_weight.slice(
             SliceConfig {
                 starts: vec![0, token_id],
