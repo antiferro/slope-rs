@@ -17,6 +17,7 @@
 mod decoder;
 mod gpt2;
 mod llama;
+mod loader;
 mod sampler;
 mod statistics;
 mod tokenizer;

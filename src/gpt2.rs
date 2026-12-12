@@ -24,6 +24,7 @@ use tenferro_einsum::EinsumOps;
 use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
 use crate::decoder::IncrementalUtf8Decoder;
+use crate::loader::{get_f64, get_tensor, get_usize};
 use crate::sampler::sample_next_token_id;
 use crate::statistics::Statistics;
 use crate::tokenizer::Tokenizer;
@@ -31,32 +32,6 @@ use crate::tokenizer::Tokenizer;
 struct Cache {
     k: Tensor,
     v: Tensor,
-}
-
-fn get_tensor(
-    tensors: &HashMap<String, Tensor>,
-    key: &str,
-) -> Result<Tensor, Box<dyn error::Error>> {
-    Ok(tensors
-        .get(key)
-        .ok_or(format!("{key} is missing from model.safetensors"))?
-        .duplicate()?)
-}
-
-fn get_f64(config: &serde_json::Value, pointer: &str) -> Result<f64, Box<dyn error::Error>> {
-    Ok(config
-        .pointer(pointer)
-        .ok_or(format!("{pointer} is missing from config.json"))?
-        .as_f64()
-        .ok_or(format!("failed to obtain {pointer} from config.json"))?)
-}
-
-fn get_usize(config: &serde_json::Value, pointer: &str) -> Result<usize, Box<dyn error::Error>> {
-    Ok(config
-        .pointer(pointer)
-        .ok_or(format!("{pointer} is missing from config.json"))?
-        .as_u64()
-        .ok_or(format!("failed to obtain {pointer} from config.json"))? as usize)
 }
 
 struct Layer {

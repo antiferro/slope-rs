@@ -25,6 +25,7 @@ use tenferro_einsum::EinsumOps;
 use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
 
 use crate::decoder::IncrementalUtf8Decoder;
+use crate::loader::{get_f64, get_tensor, get_usize};
 use crate::sampler::sample_next_token_id;
 use crate::statistics::Statistics;
 use crate::tokenizer::Tokenizer;
@@ -50,15 +51,15 @@ impl Layer {
     #[rustfmt::skip]
     fn new(tensors: &HashMap<String, Tensor>, i: usize) -> Result<Self, Box<dyn error::Error>> {
         Ok(Self {
-            input_layernorm:          tensors[&format!("model.layers.{i}.input_layernorm.weight"         )].duplicate()?,
-            q_proj:                   tensors[&format!("model.layers.{i}.self_attn.q_proj.weight"        )].duplicate()?,
-            k_proj:                   tensors[&format!("model.layers.{i}.self_attn.k_proj.weight"        )].duplicate()?,
-            v_proj:                   tensors[&format!("model.layers.{i}.self_attn.v_proj.weight"        )].duplicate()?,
-            o_proj:                   tensors[&format!("model.layers.{i}.self_attn.o_proj.weight"        )].duplicate()?,
-            post_attention_layernorm: tensors[&format!("model.layers.{i}.post_attention_layernorm.weight")].duplicate()?,
-            gate_proj:                tensors[&format!("model.layers.{i}.mlp.gate_proj.weight"           )].duplicate()?,
-            up_proj:                  tensors[&format!("model.layers.{i}.mlp.up_proj.weight"             )].duplicate()?,
-            down_proj:                tensors[&format!("model.layers.{i}.mlp.down_proj.weight"           )].duplicate()?,
+            input_layernorm:          get_tensor(tensors, &format!("model.layers.{i}.input_layernorm.weight"         ))?,
+            q_proj:                   get_tensor(tensors, &format!("model.layers.{i}.self_attn.q_proj.weight"        ))?,
+            k_proj:                   get_tensor(tensors, &format!("model.layers.{i}.self_attn.k_proj.weight"        ))?,
+            v_proj:                   get_tensor(tensors, &format!("model.layers.{i}.self_attn.v_proj.weight"        ))?,
+            o_proj:                   get_tensor(tensors, &format!("model.layers.{i}.self_attn.o_proj.weight"        ))?,
+            post_attention_layernorm: get_tensor(tensors, &format!("model.layers.{i}.post_attention_layernorm.weight"))?,
+            gate_proj:                get_tensor(tensors, &format!("model.layers.{i}.mlp.gate_proj.weight"           ))?,
+            up_proj:                  get_tensor(tensors, &format!("model.layers.{i}.mlp.up_proj.weight"             ))?,
+            down_proj:                get_tensor(tensors, &format!("model.layers.{i}.mlp.down_proj.weight"           ))?,
         })
     }
 }
@@ -85,30 +86,30 @@ impl Model {
         config: Value,
     ) -> Result<Self, Box<dyn error::Error>> {
         let mut layers = Vec::new();
-        let num_hidden_layers = config.get("num_hidden_layers").unwrap().as_u64().unwrap() as usize;
+        let num_hidden_layers = get_usize(&config, "/num_hidden_layers")?;
         for i in 0..num_hidden_layers {
             layers.push(Layer::new(&tensors, i)?);
         }
 
-        let num_e = config.get("hidden_size").unwrap().as_u64().unwrap() as usize;
-        let num_h = config.get("num_attention_heads").unwrap().as_u64().unwrap() as usize;
-        let num_k = config.get("num_key_value_heads").unwrap().as_u64().unwrap() as usize;
+        let num_e = get_usize(&config, "/hidden_size")?;
+        let num_h = get_usize(&config, "/num_attention_heads")?;
+        let num_k = get_usize(&config, "/num_key_value_heads")?;
         let num_i = num_e / num_h;
 
         Ok(Self {
-            embed_tokens: tensors["model.embed_tokens.weight"].duplicate()?,
+            embed_tokens: get_tensor(&tensors, "model.embed_tokens.weight")?,
             layers,
-            norm: tensors["model.norm.weight"].duplicate()?,
-            lm_head: tensors["lm_head.weight"].duplicate()?,
+            norm: get_tensor(&tensors, "model.norm.weight")?,
+            lm_head: get_tensor(&tensors, "lm_head.weight")?,
 
             num_e,
             num_h,
             num_k,
             num_i,
 
-            eos_token_id: config.get("eos_token_id").unwrap().as_u64().unwrap() as usize,
-            rms_norm_eps: config.get("rms_norm_eps").unwrap().as_f64().unwrap(),
-            rope_theta: config.get("rope_theta").unwrap().as_f64().unwrap(),
+            eos_token_id: get_usize(&config, "/eos_token_id")?,
+            rms_norm_eps: get_f64(&config, "/rms_norm_eps")?,
+            rope_theta: get_f64(&config, "/rope_theta")?,
         })
     }
 
