@@ -15,8 +15,9 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use std::collections::HashMap;
+use std::error;
 use std::fs::File;
-use std::io::{self, BufReader};
+use std::io::BufReader;
 use std::iter::zip;
 use std::path::Path;
 
@@ -27,16 +28,16 @@ pub struct Tokenizer {
 }
 
 impl Tokenizer {
-    pub fn from_tokenizer_json(json_path: &Path) -> Result<Self, io::Error> {
+    pub fn from_tokenizer_json(json_path: &Path) -> Result<Self, Box<dyn error::Error>> {
         let file = File::open(json_path)?;
         let reader = BufReader::new(file);
         let json: serde_json::Value = serde_json::from_reader(reader).unwrap();
-        let json_model = json.get("model").unwrap();
-        let json_model_vocab = json_model.get("vocab").unwrap();
-        let json_model_merges = json_model.get("merges").unwrap();
 
-        let token_to_token_id: HashMap<String, usize> =
-            serde_json::from_value(json_model_vocab.clone()).unwrap();
+        let token_to_token_id: HashMap<String, usize> = serde_json::from_value(
+            json.pointer("/model/vocab")
+                .ok_or("/model/vocab is missing from tokenizer.json")?
+                .clone(),
+        )?;
 
         let token_id_to_token: HashMap<usize, String> = token_to_token_id
             .iter()
@@ -44,7 +45,11 @@ impl Tokenizer {
             .collect();
 
         // `merge` is made of two strings (fragments) joined by a space.
-        let merges: Vec<String> = serde_json::from_value(json_model_merges.clone()).unwrap();
+        let merges: Vec<String> = serde_json::from_value(
+            json.pointer("/model/merges")
+                .ok_or("/model/merges is missing from tokenizer.json")?
+                .clone(),
+        )?;
 
         let merge_to_rank: HashMap<String, usize> = merges
             .iter()
