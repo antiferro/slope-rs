@@ -19,7 +19,6 @@ use std::error;
 use std::io::{Write, stdin, stdout};
 use std::iter::zip;
 
-use serde_json::Value;
 use tenferro_cpu::CpuEngine;
 use tenferro_einsum::EinsumOps;
 use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
@@ -32,6 +31,32 @@ use crate::tokenizer::Tokenizer;
 struct Cache {
     k: Tensor,
     v: Tensor,
+}
+
+fn get_tensor(
+    tensors: &HashMap<String, Tensor>,
+    key: &str,
+) -> Result<Tensor, Box<dyn error::Error>> {
+    Ok(tensors
+        .get(key)
+        .ok_or(format!("{key} is missing from model.safetensors"))?
+        .duplicate()?)
+}
+
+fn get_f64(config: &serde_json::Value, pointer: &str) -> Result<f64, Box<dyn error::Error>> {
+    Ok(config
+        .pointer(pointer)
+        .ok_or(format!("{pointer} is missing from config.json"))?
+        .as_f64()
+        .ok_or(format!("failed to obtain {pointer} from config.json"))?)
+}
+
+fn get_usize(config: &serde_json::Value, pointer: &str) -> Result<usize, Box<dyn error::Error>> {
+    Ok(config
+        .pointer(pointer)
+        .ok_or(format!("{pointer} is missing from config.json"))?
+        .as_u64()
+        .ok_or(format!("failed to obtain {pointer} from config.json"))? as usize)
 }
 
 struct Layer {
@@ -53,18 +78,18 @@ impl Layer {
     #[rustfmt::skip]
     fn new(tensors: &HashMap<String, Tensor>, i: usize) -> Result<Self, Box<dyn error::Error>> {
         Ok(Self {
-            ln_1_weight:        tensors[&format!("h.{i}.ln_1.weight"       )].duplicate()?,
-            ln_1_bias:          tensors[&format!("h.{i}.ln_1.bias"         )].duplicate()?,
-            attn_c_attn_weight: tensors[&format!("h.{i}.attn.c_attn.weight")].duplicate()?,
-            attn_c_attn_bias:   tensors[&format!("h.{i}.attn.c_attn.bias"  )].duplicate()?,
-            attn_c_proj_weight: tensors[&format!("h.{i}.attn.c_proj.weight")].duplicate()?,
-            attn_c_proj_bias:   tensors[&format!("h.{i}.attn.c_proj.bias"  )].duplicate()?,
-            ln_2_weight:        tensors[&format!("h.{i}.ln_2.weight"       )].duplicate()?,
-            ln_2_bias:          tensors[&format!("h.{i}.ln_2.bias"         )].duplicate()?,
-            mlp_c_fc_weight:    tensors[&format!("h.{i}.mlp.c_fc.weight"   )].duplicate()?,
-            mlp_c_fc_bias:      tensors[&format!("h.{i}.mlp.c_fc.bias"     )].duplicate()?,
-            mlp_c_proj_weight:  tensors[&format!("h.{i}.mlp.c_proj.weight" )].duplicate()?,
-            mlp_c_proj_bias:    tensors[&format!("h.{i}.mlp.c_proj.bias"   )].duplicate()?,
+            ln_1_weight:        get_tensor(tensors, &format!("h.{i}.ln_1.weight"       ))?,
+            ln_1_bias:          get_tensor(tensors, &format!("h.{i}.ln_1.bias"         ))?,
+            attn_c_attn_weight: get_tensor(tensors, &format!("h.{i}.attn.c_attn.weight"))?,
+            attn_c_attn_bias:   get_tensor(tensors, &format!("h.{i}.attn.c_attn.bias"  ))?,
+            attn_c_proj_weight: get_tensor(tensors, &format!("h.{i}.attn.c_proj.weight"))?,
+            attn_c_proj_bias:   get_tensor(tensors, &format!("h.{i}.attn.c_proj.bias"  ))?,
+            ln_2_weight:        get_tensor(tensors, &format!("h.{i}.ln_2.weight"       ))?,
+            ln_2_bias:          get_tensor(tensors, &format!("h.{i}.ln_2.bias"         ))?,
+            mlp_c_fc_weight:    get_tensor(tensors, &format!("h.{i}.mlp.c_fc.weight"   ))?,
+            mlp_c_fc_bias:      get_tensor(tensors, &format!("h.{i}.mlp.c_fc.bias"     ))?,
+            mlp_c_proj_weight:  get_tensor(tensors, &format!("h.{i}.mlp.c_proj.weight" ))?,
+            mlp_c_proj_bias:    get_tensor(tensors, &format!("h.{i}.mlp.c_proj.bias"   ))?,
         })
     }
 }
@@ -88,45 +113,32 @@ pub struct Model {
 impl Model {
     pub fn new(
         tensors: HashMap<String, Tensor>,
-        config: Value,
+        config: serde_json::Value,
     ) -> Result<Self, Box<dyn error::Error>> {
         let mut layers = Vec::new();
-        let n_layer = config["n_layer"]
-            .as_u64()
-            .ok_or("failed to obtain /n_layer from config.json")? as usize;
+        let n_layer = get_usize(&config, "/n_layer")?;
         for i in 0..n_layer {
             layers.push(Layer::new(&tensors, i)?);
         }
 
-        let num_e = config["n_embd"]
-            .as_u64()
-            .ok_or("failed to obtain /n_embd from config.json")? as usize;
-        let num_h = config["n_head"]
-            .as_u64()
-            .ok_or("failed to obtain /n_head from config.json")? as usize;
+        let num_e = get_usize(&config, "/n_embd")?;
+        let num_h = get_usize(&config, "/n_head")?;
         let num_i = num_e / num_h;
 
         Ok(Self {
-            wte_weight: tensors["wte.weight"].duplicate()?,
-            wpe_weight: tensors["wpe.weight"].duplicate()?,
+            wte_weight: get_tensor(&tensors, "wte.weight")?,
+            wpe_weight: get_tensor(&tensors, "wpe.weight")?,
             layers,
-            ln_f_weight: tensors["ln_f.weight"].duplicate()?,
-            ln_f_bias: tensors["ln_f.bias"].duplicate()?,
+            ln_f_weight: get_tensor(&tensors, "ln_f.weight")?,
+            ln_f_bias: get_tensor(&tensors, "ln_f.bias")?,
 
             num_e,
             num_h,
             num_i,
 
-            eos_token_id: config["eos_token_id"]
-                .as_u64()
-                .ok_or("failed to obtain /eos_token_id from config.json")?
-                as usize,
-            layer_norm_epsilon: config["layer_norm_epsilon"]
-                .as_f64()
-                .ok_or("failed to obtain /layer_norm_epsilon from config.json")?,
-            n_ctx: config["n_ctx"]
-                .as_u64()
-                .ok_or("failed to obtain /n_ctx from config.json")? as usize,
+            eos_token_id: get_usize(&config, "/eos_token_id")?,
+            layer_norm_epsilon: get_f64(&config, "/layer_norm_epsilon")?,
+            n_ctx: get_usize(&config, "/n_ctx")?,
         })
     }
 
