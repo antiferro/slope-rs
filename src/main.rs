@@ -98,6 +98,11 @@ fn main() -> Result<(), Box<dyn Error>> {
         model_dir,
     };
 
+    let tensors = {
+        let path = arguments.model_dir.join("model.safetensors");
+        safetenferro::load_safetensors_permuted(path)?
+    };
+
     let config: Value = {
         let path = arguments.model_dir.join("config.json");
         let file = File::open(path)?;
@@ -108,19 +113,14 @@ fn main() -> Result<(), Box<dyn Error>> {
     let tokenizer =
         Tokenizer::from_tokenizer_json(&arguments.model_dir.join("tokenizer.json")).unwrap();
 
-    let tensors = {
-        let path = arguments.model_dir.join("model.safetensors");
-        safetenferro::load_safetensors_permuted(path)?
-    };
-
     let architecture = config.get("model_type").unwrap().as_str().unwrap();
     match architecture {
         "gpt2" => {
-            let model = gpt2::Model::new(config, tensors)?;
+            let model = gpt2::Model::new(tensors, config)?;
             model.run(tokenizer, arguments.temperature, arguments.top_p)?;
         }
         "llama" => {
-            let model = llama::Model::new(config, tensors)?;
+            let model = llama::Model::new(tensors, config)?;
             model.run(tokenizer, arguments.temperature, arguments.top_p)?;
         }
         architecture => panic!("unrecognized architecture {architecture}"),

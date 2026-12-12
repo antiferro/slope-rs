@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use std::collections::HashMap;
-use std::error::Error;
+use std::error;
 use std::io::{Write, stdin, stdout};
 use std::iter::zip;
 
@@ -50,70 +50,71 @@ struct Layer {
 }
 
 impl Layer {
-    fn new(tensors: &HashMap<String, Tensor>, i: usize) -> Result<Self, tenferro_tensor::Error> {
+    #[rustfmt::skip]
+    fn new(tensors: &HashMap<String, Tensor>, i: usize) -> Result<Self, Box<dyn error::Error>> {
         Ok(Self {
-            ln_1_weight: tensors[&format!("h.{i}.ln_1.weight")].duplicate()?,
-            ln_1_bias: tensors[&format!("h.{i}.ln_1.bias")].duplicate()?,
+            ln_1_weight:        tensors[&format!("h.{i}.ln_1.weight"       )].duplicate()?,
+            ln_1_bias:          tensors[&format!("h.{i}.ln_1.bias"         )].duplicate()?,
             attn_c_attn_weight: tensors[&format!("h.{i}.attn.c_attn.weight")].duplicate()?,
-            attn_c_attn_bias: tensors[&format!("h.{i}.attn.c_attn.bias")].duplicate()?,
+            attn_c_attn_bias:   tensors[&format!("h.{i}.attn.c_attn.bias"  )].duplicate()?,
             attn_c_proj_weight: tensors[&format!("h.{i}.attn.c_proj.weight")].duplicate()?,
-            attn_c_proj_bias: tensors[&format!("h.{i}.attn.c_proj.bias")].duplicate()?,
-            ln_2_weight: tensors[&format!("h.{i}.ln_2.weight")].duplicate()?,
-            ln_2_bias: tensors[&format!("h.{i}.ln_2.bias")].duplicate()?,
-            mlp_c_fc_weight: tensors[&format!("h.{i}.mlp.c_fc.weight")].duplicate()?,
-            mlp_c_fc_bias: tensors[&format!("h.{i}.mlp.c_fc.bias")].duplicate()?,
-            mlp_c_proj_weight: tensors[&format!("h.{i}.mlp.c_proj.weight")].duplicate()?,
-            mlp_c_proj_bias: tensors[&format!("h.{i}.mlp.c_proj.bias")].duplicate()?,
+            attn_c_proj_bias:   tensors[&format!("h.{i}.attn.c_proj.bias"  )].duplicate()?,
+            ln_2_weight:        tensors[&format!("h.{i}.ln_2.weight"       )].duplicate()?,
+            ln_2_bias:          tensors[&format!("h.{i}.ln_2.bias"         )].duplicate()?,
+            mlp_c_fc_weight:    tensors[&format!("h.{i}.mlp.c_fc.weight"   )].duplicate()?,
+            mlp_c_fc_bias:      tensors[&format!("h.{i}.mlp.c_fc.bias"     )].duplicate()?,
+            mlp_c_proj_weight:  tensors[&format!("h.{i}.mlp.c_proj.weight" )].duplicate()?,
+            mlp_c_proj_bias:    tensors[&format!("h.{i}.mlp.c_proj.bias"   )].duplicate()?,
         })
     }
 }
 
 pub struct Model {
-    eos_token_id: usize,
-
-    num_e: usize,
-    num_h: usize,
-    num_i: usize,
-
-    n_ctx: usize,
-    layer_norm_epsilon: f64,
-
     wte_weight: Tensor,
     wpe_weight: Tensor,
     layers: Vec<Layer>,
     ln_f_weight: Tensor,
     ln_f_bias: Tensor,
+
+    num_e: usize,
+    num_h: usize,
+    num_i: usize,
+
+    eos_token_id: usize,
+    layer_norm_epsilon: f64,
+    n_ctx: usize,
 }
 
 impl Model {
-    pub fn new(config: Value, tensors: HashMap<String, Tensor>) -> Result<Self, Box<dyn Error>> {
-        let num_e = config.get("n_embd").unwrap().as_u64().unwrap() as usize;
-        let num_h = config.get("n_head").unwrap().as_u64().unwrap() as usize;
-        let num_i = num_e / num_h;
-
+    pub fn new(
+        tensors: HashMap<String, Tensor>,
+        config: Value,
+    ) -> Result<Self, Box<dyn error::Error>> {
         let mut layers = Vec::new();
         let n_layer = config.get("n_layer").unwrap().as_u64().unwrap() as usize;
         for i in 0..n_layer {
             layers.push(Layer::new(&tensors, i)?);
         }
 
-        let model = Self {
-            eos_token_id: config.get("eos_token_id").unwrap().as_u64().unwrap() as usize,
+        let num_e = config.get("n_embd").unwrap().as_u64().unwrap() as usize;
+        let num_h = config.get("n_head").unwrap().as_u64().unwrap() as usize;
+        let num_i = num_e / num_h;
 
-            num_e,
-            num_h,
-            num_i,
-
-            n_ctx: config.get("n_ctx").unwrap().as_u64().unwrap() as usize,
-            layer_norm_epsilon: config.get("layer_norm_epsilon").unwrap().as_f64().unwrap(),
-
+        Ok(Self {
             wte_weight: tensors["wte.weight"].duplicate()?,
             wpe_weight: tensors["wpe.weight"].duplicate()?,
             layers,
             ln_f_weight: tensors["ln_f.weight"].duplicate()?,
             ln_f_bias: tensors["ln_f.bias"].duplicate()?,
-        };
-        Ok(model)
+
+            num_e,
+            num_h,
+            num_i,
+
+            eos_token_id: config.get("eos_token_id").unwrap().as_u64().unwrap() as usize,
+            layer_norm_epsilon: config.get("layer_norm_epsilon").unwrap().as_f64().unwrap(),
+            n_ctx: config.get("n_ctx").unwrap().as_u64().unwrap() as usize,
+        })
     }
 
     pub fn run(
@@ -121,7 +122,7 @@ impl Model {
         tokenizer: Tokenizer,
         temperature: f64,
         top_p: f64,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), Box<dyn error::Error>> {
         println!(
             "\x1b[37m\
             The provided model is for text completion. \
@@ -207,10 +208,6 @@ impl Model {
         caches: &mut [Cache],
         engine: &mut CpuEngine,
     ) -> Result<Tensor, tenferro_tensor::Error> {
-        // Wait, I just noticed there are "into" op variants like `add_into`!
-        // by reading `cargo doc` of tenferro
-        // It doesn't return new tensor; It overwrite existing tensor!
-        // It may be helpful. I'm not sure though at this point.
         let token_embedding = self.wte_weight.slice(
             SliceConfig {
                 starts: vec![0, token_id],

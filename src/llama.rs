@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use std::collections::{HashMap, HashSet};
-use std::error::Error;
+use std::error;
 use std::io::{Write, stdin, stdout};
 use std::iter::zip;
 
@@ -47,71 +47,69 @@ struct Layer {
 }
 
 impl Layer {
-    fn new(tensors: &HashMap<String, Tensor>, i: usize) -> Result<Self, tenferro_tensor::Error> {
+    #[rustfmt::skip]
+    fn new(tensors: &HashMap<String, Tensor>, i: usize) -> Result<Self, Box<dyn error::Error>> {
         Ok(Self {
-            input_layernorm: tensors[&format!("model.layers.{i}.input_layernorm.weight")]
-                .duplicate()?,
-            q_proj: tensors[&format!("model.layers.{i}.self_attn.q_proj.weight")].duplicate()?,
-            k_proj: tensors[&format!("model.layers.{i}.self_attn.k_proj.weight")].duplicate()?,
-            v_proj: tensors[&format!("model.layers.{i}.self_attn.v_proj.weight")].duplicate()?,
-            o_proj: tensors[&format!("model.layers.{i}.self_attn.o_proj.weight")].duplicate()?,
-            post_attention_layernorm: tensors
-                [&format!("model.layers.{i}.post_attention_layernorm.weight")]
-                .duplicate()?,
-            gate_proj: tensors[&format!("model.layers.{i}.mlp.gate_proj.weight")].duplicate()?,
-            up_proj: tensors[&format!("model.layers.{i}.mlp.up_proj.weight")].duplicate()?,
-            down_proj: tensors[&format!("model.layers.{i}.mlp.down_proj.weight")].duplicate()?,
+            input_layernorm:          tensors[&format!("model.layers.{i}.input_layernorm.weight"         )].duplicate()?,
+            q_proj:                   tensors[&format!("model.layers.{i}.self_attn.q_proj.weight"        )].duplicate()?,
+            k_proj:                   tensors[&format!("model.layers.{i}.self_attn.k_proj.weight"        )].duplicate()?,
+            v_proj:                   tensors[&format!("model.layers.{i}.self_attn.v_proj.weight"        )].duplicate()?,
+            o_proj:                   tensors[&format!("model.layers.{i}.self_attn.o_proj.weight"        )].duplicate()?,
+            post_attention_layernorm: tensors[&format!("model.layers.{i}.post_attention_layernorm.weight")].duplicate()?,
+            gate_proj:                tensors[&format!("model.layers.{i}.mlp.gate_proj.weight"           )].duplicate()?,
+            up_proj:                  tensors[&format!("model.layers.{i}.mlp.up_proj.weight"             )].duplicate()?,
+            down_proj:                tensors[&format!("model.layers.{i}.mlp.down_proj.weight"           )].duplicate()?,
         })
     }
 }
 
 pub struct Model {
-    eos_token_id: usize,
+    embed_tokens: Tensor,
+    layers: Vec<Layer>,
+    norm: Tensor,
+    lm_head: Tensor,
 
     num_e: usize,
     num_h: usize,
     num_k: usize,
     num_i: usize,
 
+    eos_token_id: usize,
     rms_norm_eps: f64,
-    rope_theta: f32,
-
-    embed_tokens: Tensor,
-    layers: Vec<Layer>,
-    norm: Tensor,
-    lm_head: Tensor,
+    rope_theta: f64,
 }
 
 impl Model {
-    pub fn new(config: Value, tensors: HashMap<String, Tensor>) -> Result<Self, Box<dyn Error>> {
-        let num_e = config.get("hidden_size").unwrap().as_u64().unwrap() as usize;
-        let num_h = config.get("num_attention_heads").unwrap().as_u64().unwrap() as usize;
-        let num_k = config.get("num_key_value_heads").unwrap().as_u64().unwrap() as usize;
-        let num_i = num_e / num_h;
-
+    pub fn new(
+        tensors: HashMap<String, Tensor>,
+        config: Value,
+    ) -> Result<Self, Box<dyn error::Error>> {
         let mut layers = Vec::new();
         let num_hidden_layers = config.get("num_hidden_layers").unwrap().as_u64().unwrap() as usize;
         for i in 0..num_hidden_layers {
             layers.push(Layer::new(&tensors, i)?);
         }
 
-        let model = Self {
-            eos_token_id: config.get("eos_token_id").unwrap().as_u64().unwrap() as usize,
+        let num_e = config.get("hidden_size").unwrap().as_u64().unwrap() as usize;
+        let num_h = config.get("num_attention_heads").unwrap().as_u64().unwrap() as usize;
+        let num_k = config.get("num_key_value_heads").unwrap().as_u64().unwrap() as usize;
+        let num_i = num_e / num_h;
+
+        Ok(Self {
+            embed_tokens: tensors["model.embed_tokens.weight"].duplicate()?,
+            layers,
+            norm: tensors["model.norm.weight"].duplicate()?,
+            lm_head: tensors["lm_head.weight"].duplicate()?,
 
             num_e,
             num_h,
             num_k,
             num_i,
 
+            eos_token_id: config.get("eos_token_id").unwrap().as_u64().unwrap() as usize,
             rms_norm_eps: config.get("rms_norm_eps").unwrap().as_f64().unwrap(),
-            rope_theta: config.get("rope_theta").unwrap().as_f64().unwrap() as f32,
-
-            embed_tokens: tensors["model.embed_tokens.weight"].duplicate()?,
-            layers,
-            norm: tensors["model.norm.weight"].duplicate()?,
-            lm_head: tensors["lm_head.weight"].duplicate()?,
-        };
-        Ok(model)
+            rope_theta: config.get("rope_theta").unwrap().as_f64().unwrap(),
+        })
     }
 
     pub fn run(
@@ -119,7 +117,7 @@ impl Model {
         tokenizer: Tokenizer,
         temperature: f64,
         top_p: f64,
-    ) -> Result<(), Box<dyn Error>> {
+    ) -> Result<(), Box<dyn error::Error>> {
         println!(
             "\x1b[37m\
             The provided model is for chat conversation. \
@@ -218,7 +216,8 @@ impl Model {
             (0..(self.num_i / 2)).map(|a| a as f32).collect(),
         )?; // [num_i÷2]
         let x = x.scale_real(-2.0 / (self.num_i as f64), engine)?; // [num_i÷2]
-        let x = Tensor::from_vec_col_major(vec![1], vec![self.rope_theta])?.pow(&x, engine)?; // [num_i÷2]
+        let x =
+            Tensor::from_vec_col_major(vec![1], vec![self.rope_theta as f32])?.pow(&x, engine)?; // [num_i÷2]
         let x = x.scale_real(position as f64, engine)?; // [num_i÷2]
 
         let cos_vec = x.cos(engine)?; // [num_i÷2]
