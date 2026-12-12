@@ -130,7 +130,7 @@ impl Model {
             \x1b[39m"
         );
 
-        print!("\x1b[37m{:>12}\x1b[39m", "input> ");
+        print!("\x1b[37mprompt>\x1b[39m ");
         stdout().flush().unwrap();
         let mut prompt = String::new();
         stdin().read_line(&mut prompt).unwrap();
@@ -156,7 +156,7 @@ impl Model {
 
         let mut statistics = Statistics::new();
         let mut eos_token_generated = false;
-        print!("\x1b[37m{:>12}\x1b[39m", "completion> ");
+        print!("\x1b[37moutput>\x1b[39m ");
         stdout().flush().unwrap();
         for position in 0..self.n_ctx {
             if position < prompt_token_ids.len() {

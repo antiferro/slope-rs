@@ -144,7 +144,7 @@ impl Model {
         let mut pos = 0usize;
         let mut first = true;
         loop {
-            print!("\x1b[37m{:>12}\x1b[39m", "user> ");
+            print!("\x1b[37mprompt>\x1b[39m ");
             stdout().flush().unwrap();
             let mut prompt = String::new();
             stdin().read_line(&mut prompt).unwrap();
@@ -175,13 +175,9 @@ impl Model {
 
                     // Ansi magic!
                     if position_sub == ids.len() - 1 {
-                        println!("\x1b[?25h\r\x1b[K\x1b[37m{:>12}\x1b[39m", "assistant> ");
+                        print!("\x1b[K");
                     } else {
-                        print!(
-                            "\x1b[?25l\r\x1b[K\x1b[37m{:>12}{}\x1b[39m",
-                            "assistant> ",
-                            ['|', '/', '-', '\\'][position_sub % 4],
-                        );
+                        print!("{}\r", ['|', '/', '-', '\\'][position_sub % 4]);
                     }
                     stdout().flush().unwrap();
                 };
