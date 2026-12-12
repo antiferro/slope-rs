@@ -91,13 +91,19 @@ impl Model {
         config: Value,
     ) -> Result<Self, Box<dyn error::Error>> {
         let mut layers = Vec::new();
-        let n_layer = config.get("n_layer").unwrap().as_u64().unwrap() as usize;
+        let n_layer = config["n_layer"]
+            .as_u64()
+            .ok_or("failed to obtain /n_layer from config.json")? as usize;
         for i in 0..n_layer {
             layers.push(Layer::new(&tensors, i)?);
         }
 
-        let num_e = config.get("n_embd").unwrap().as_u64().unwrap() as usize;
-        let num_h = config.get("n_head").unwrap().as_u64().unwrap() as usize;
+        let num_e = config["n_embd"]
+            .as_u64()
+            .ok_or("failed to obtain /n_embd from config.json")? as usize;
+        let num_h = config["n_head"]
+            .as_u64()
+            .ok_or("failed to obtain /n_head from config.json")? as usize;
         let num_i = num_e / num_h;
 
         Ok(Self {
@@ -111,9 +117,16 @@ impl Model {
             num_h,
             num_i,
 
-            eos_token_id: config.get("eos_token_id").unwrap().as_u64().unwrap() as usize,
-            layer_norm_epsilon: config.get("layer_norm_epsilon").unwrap().as_f64().unwrap(),
-            n_ctx: config.get("n_ctx").unwrap().as_u64().unwrap() as usize,
+            eos_token_id: config["eos_token_id"]
+                .as_u64()
+                .ok_or("failed to obtain /eos_token_id from config.json")?
+                as usize,
+            layer_norm_epsilon: config["layer_norm_epsilon"]
+                .as_f64()
+                .ok_or("failed to obtain /layer_norm_epsilon from config.json")?,
+            n_ctx: config["n_ctx"]
+                .as_u64()
+                .ok_or("failed to obtain /n_ctx from config.json")? as usize,
         })
     }
 
@@ -126,25 +139,13 @@ impl Model {
         println!(
             "\x1b[37m\
             The provided model is for text completion. \
-            Please type text and hit enter. \
+            Please type text after \x1b[3mprompt>\x1b[23m and hit enter. \
             Control-C to quit.\
             \x1b[39m"
         );
 
-        print!("\x1b[37mprompt>\x1b[39m ");
-        stdout().flush().unwrap();
-        let mut prompt = String::new();
-        stdin().read_line(&mut prompt).unwrap();
-        prompt.pop(); // Remove new line at the end of the string.
-        let prompt_token_ids = tokenize(&prompt, &tokenizer);
-
-        if prompt_token_ids.is_empty() {
-            panic!("provide prompt!!!")
-        }
-
-        let mut token_id = 0usize;
-        let mut incremental_utf8_decoder = IncrementalUtf8Decoder::new();
         let mut engine = CpuEngine::serial();
+        let mut decoder = IncrementalUtf8Decoder::new();
 
         let mut caches = Vec::new();
         for _ in &self.layers {
@@ -155,6 +156,21 @@ impl Model {
             caches.push(cache)
         }
 
+        print!("\x1b[37mprompt>\x1b[39m ");
+        stdout().flush().unwrap();
+
+        let mut prompt = String::new();
+        stdin().read_line(&mut prompt).unwrap();
+        let prompt = prompt.trim_end_matches(['\r', '\n']);
+
+        let prompt_token_ids = tokenize(prompt, &tokenizer);
+        if prompt_token_ids.is_empty() {
+            eprintln!("The prompt shouldn’t be empty.");
+            return Ok(());
+        }
+
+        let mut token_id = 0usize;
+
         let mut statistics = Statistics::new();
         let mut eos_token_generated = false;
         print!("\x1b[37moutput>\x1b[39m ");
@@ -164,10 +180,7 @@ impl Model {
                 token_id = prompt_token_ids[position];
                 statistics.num_prompted_tokens += 1;
 
-                let decoded = decode(
-                    &tokenizer.token_id_to_token[&token_id],
-                    &mut incremental_utf8_decoder,
-                );
+                let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
                 print!("\x1b[90m{decoded}\x1b[39m");
                 stdout().flush().unwrap();
             }
@@ -183,10 +196,7 @@ impl Model {
                     eos_token_generated = true;
                     break;
                 } else {
-                    let decoded = decode(
-                        &tokenizer.token_id_to_token[&token_id],
-                        &mut incremental_utf8_decoder,
-                    );
+                    let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
                     print!("{decoded}");
                     stdout().flush().unwrap();
                 }
@@ -360,7 +370,7 @@ fn tokenize(prompt: &str, tokenizer: &Tokenizer) -> Vec<usize> {
         .collect()
 }
 
-fn decode(encoded_text: &str, incremental_utf8_decoder: &mut IncrementalUtf8Decoder) -> String {
+fn decode(encoded_text: &str, decoder: &mut IncrementalUtf8Decoder) -> String {
     let new_buffer: Vec<u8> = encoded_text
         .chars()
         .map(|encoded| {
@@ -378,5 +388,5 @@ fn decode(encoded_text: &str, incremental_utf8_decoder: &mut IncrementalUtf8Deco
         })
         .collect();
 
-    incremental_utf8_decoder.decode(new_buffer)
+    decoder.decode(new_buffer)
 }

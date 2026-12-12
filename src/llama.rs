@@ -121,14 +121,13 @@ impl Model {
         println!(
             "\x1b[37m\
             The provided model is for chat conversation. \
-            Please type text and hit enter. \
+            Please type text after \x1b[3mprompt>\x1b[23m and hit enter. \
             Control-C to quit.\
             \x1b[39m"
         );
 
-        let mut decoder = IncrementalUtf8Decoder::new();
-
         let mut engine = CpuEngine::serial();
+        let mut decoder = IncrementalUtf8Decoder::new();
 
         let mut caches = Vec::new();
         for _ in &self.layers {
