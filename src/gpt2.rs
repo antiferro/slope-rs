@@ -23,6 +23,7 @@ use serde_json::Value;
 use tenferro_cpu::CpuEngine;
 use tenferro_einsum::EinsumOps;
 use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
+use tenferro_tensor::{Dest, TensorWrite};
 
 use crate::decoder::IncrementalUtf8Decoder;
 use crate::sampler::sample_next_token_id;
@@ -211,6 +212,15 @@ impl Model {
         // by reading `cargo doc` of tenferro
         // It doesn't return new tensor; It overwrite existing tensor!
         // It may be helpful. I'm not sure though at this point.
+        // Perhaps introduced in tenferro v0.13?
+        // - neg_into
+        // - conj_into
+        // - add_into
+        // - sub_into
+        // - mul_into
+        // - div_into
+        // The example in cargo doc is for non-"into" version somehow.
+        // I'll read the documentation for tenferro_tensor::Dest instead.
         let token_embedding = self.wte_weight.slice(
             SliceConfig {
                 starts: vec![0, token_id],
@@ -243,8 +253,13 @@ impl Model {
             )?; // [num_e]
 
             // num_q is num_e*3.
-            let y = [&y, &layer.attn_c_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
-            let y = y.add(&layer.attn_c_attn_bias, engine)?; // [num_q]
+            let mut y = [&y, &layer.attn_c_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
+
+            // let y = y.add(&layer.attn_c_attn_bias, engine)?; // [num_q]
+            let dest: Dest<TensorWrite<'_>> = Dest::accumulate(&mut y);
+            y.add_into(&layer.attn_c_attn_bias, engine, dest)?; // [num_q]
+            // hmmmm
+
             let y = y.reshape(&[self.num_e, 3], engine)?; // [num_e, 3]
 
             let q = y.slice(
