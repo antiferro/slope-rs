@@ -25,13 +25,13 @@ impl IncrementalUtf8Decoder {
         }
     }
 
-    pub fn decode(&mut self, new_bytes: Vec<u8>) -> String {
-        let mut bytes = self.unfinished_utf8_bytes.clone();
-        bytes.extend(new_bytes);
+    pub fn decode(&mut self, new_utf8_bytes: Vec<u8>) -> String {
+        let mut utf8_bytes = self.unfinished_utf8_bytes.clone();
+        utf8_bytes.extend(new_utf8_bytes);
 
         let mut decoded = String::new();
         loop {
-            match str::from_utf8(&bytes) {
+            match str::from_utf8(&utf8_bytes) {
                 Ok(valid_str) => {
                     decoded.push_str(valid_str);
 
@@ -39,14 +39,14 @@ impl IncrementalUtf8Decoder {
                     return decoded;
                 }
                 Err(err) => {
-                    let (valid_bytes, remaining_bytes) = bytes.split_at(err.valid_up_to());
+                    let (valid_bytes, remaining_bytes) = utf8_bytes.split_at(err.valid_up_to());
 
                     let valid_str = str::from_utf8(valid_bytes).unwrap();
                     decoded.push_str(valid_str);
 
                     if let Some(invalid_len) = err.error_len() {
                         decoded.push(char::REPLACEMENT_CHARACTER);
-                        bytes = remaining_bytes[invalid_len..].to_vec();
+                        utf8_bytes = remaining_bytes[invalid_len..].to_vec();
                     } else {
                         self.unfinished_utf8_bytes = remaining_bytes.to_vec();
                         return decoded;

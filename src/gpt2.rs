@@ -325,27 +325,25 @@ fn tokenize(prompt: &str, tokenizer: &Tokenizer) -> Vec<usize> {
 
         for (i_word, word) in line.split(" ").enumerate() {
             let text = if i_word == 0 && !word.is_empty() {
-                String::from(word)
+                word
             } else if i_word >= 1 {
-                format!(" {word}")
+                &format!(" {word}")
             } else {
                 continue;
             };
 
-            let chunk = text
-                .bytes()
-                .map(|utf8_byte| {
-                    let encoded = match utf8_byte {
-                        0x00..=0x20 => (utf8_byte as u32) + 0x0100, // 0x0100..=0x0120
-                        0x21..=0x7E => utf8_byte as u32,            // 0x0021..=0x007E
-                        0x7F..=0xA0 => (utf8_byte as u32) + 0x00A2, // 0x0121..=0x0142
-                        0xA1..=0xAC => utf8_byte as u32,            // 0x00A1..=0x00AC
-                        0xAD => 0x0143,                             // 0x0143 (0xAD is SOFT HYPHEN)
-                        0xAE..=0xFF => utf8_byte as u32,            // 0x00AE..=0x00FF
-                    };
-                    char::from_u32(encoded).unwrap()
-                })
-                .collect();
+            let mut chunk = String::new();
+            for utf8_byte in text.bytes() {
+                let encoded = match utf8_byte {
+                    0x00..=0x20 => (utf8_byte as u32) + 0x0100, // 0x0100..=0x0120
+                    0x21..=0x7E => utf8_byte as u32,            // 0x0021..=0x007E
+                    0x7F..=0xA0 => (utf8_byte as u32) + 0x00A2, // 0x0121..=0x0142
+                    0xA1..=0xAC => utf8_byte as u32,            // 0x00A1..=0x00AC
+                    0xAD => 0x0143,                             // 0x0143 (0xAD is SOFT HYPHEN)
+                    0xAE..=0xFF => utf8_byte as u32,            // 0x00AE..=0x00FF
+                };
+                chunk.push(char::from_u32(encoded).unwrap());
+            }
 
             chunks.push(chunk);
         }
@@ -371,24 +369,24 @@ fn decode(
         .get(&token_id)
         .ok_or(format!("unknown token id: {token_id}"))?;
 
-    let new_buffer: Vec<u8> = token
-        .chars()
-        .map(|encoded| {
-            let encoded = encoded as u32;
-            let utf8_byte = match encoded {
-                0x0100..=0x0120 => encoded - 0x0100, // 0x00..=0x20
-                0x0021..=0x007E => encoded,          // 0x21..=0x7E
-                0x0121..=0x0142 => encoded - 0x00A2, // 0x7F..=0xA0
-                0x00A1..=0x00AC => encoded,          // 0xA1..=0xAC
-                0x0143 => 0xAD,                      // 0xAD (0xAD is SOFT HYPHEN)
-                0x00AE..=0x00FF => encoded,          // 0xAE..=0xFF
-                _ => 0,                              // TODO: panic or error
-            };
-            utf8_byte as u8
-        })
-        .collect();
+    let mut new_utf8_bytes = Vec::new();
+    for encoded in token.chars() {
+        let encoded = encoded as u32;
+        let utf8_byte = match encoded {
+            0x0100..=0x0120 => encoded - 0x0100, // 0x00..=0x20
+            0x0021..=0x007E => encoded,          // 0x21..=0x7E
+            0x0121..=0x0142 => encoded - 0x00A2, // 0x7F..=0xA0
+            0x00A1..=0x00AC => encoded,          // 0xA1..=0xAC
+            0x0143 => 0xAD,                      // 0xAD (0xAD is SOFT HYPHEN)
+            0x00AE..=0x00FF => encoded,          // 0xAE..=0xFF
+            encoded => {
+                return Err(format!("failed to decode {encoded:?}").into());
+            }
+        };
+        new_utf8_bytes.push(utf8_byte as u8);
+    }
 
-    let decoded = decoder.decode(new_buffer);
+    let decoded = decoder.decode(new_utf8_bytes);
     let decoded = decoded.replace(|a: char| a != '\n' && a.is_control(), "");
     Ok(decoded)
 }
