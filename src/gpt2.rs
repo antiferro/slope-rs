@@ -126,7 +126,7 @@ impl Model {
         println!(
             "\x1b[37m\
             The provided model is for text completion. \
-            Please type text after \x1b[3mprompt>\x1b[23m and hit enter. \
+            Please type text after \x1b[3mprompt>\x1b[23m and hit the enter key. \
             Control-C to quit.\
             \x1b[39m"
         );
@@ -144,16 +144,20 @@ impl Model {
             caches.push(cache)
         }
 
-        print!("\x1b[37mprompt>\x1b[39m ");
-        stdout().flush()?;
-        let mut prompt = String::new();
-        stdin().read_line(&mut prompt)?;
-        let prompt = prompt.trim_end_matches(['\r', '\n']);
-
+        let mut prompt_buffer = String::new();
+        let prompt = loop {
+            print!("\x1b[37mprompt>\x1b[39m ");
+            stdout().flush()?;
+            prompt_buffer.clear();
+            stdin().read_line(&mut prompt_buffer)?;
+            let prompt = prompt_buffer.trim_end_matches(['\r', '\n']);
+            if prompt.is_empty() {
+                println!("\x1b[37mPlease type something.\x1b[39m");
+            } else {
+                break prompt;
+            }
+        };
         let prompt_token_ids = tokenize(prompt, &tokenizer);
-        if prompt_token_ids.is_empty() {
-            return Err("the prompt shouldn’t be empty".into());
-        }
 
         let mut statistics = Statistics::new();
         let mut eos_token_generated = false;
@@ -164,8 +168,8 @@ impl Model {
                 token_id = prompt_token_ids[position];
                 statistics.num_prompted_tokens += 1;
 
-                let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
-                print!("\x1b[90m{decoded}\x1b[39m");
+                let token = decode(token_id, &tokenizer, &mut decoder)?;
+                print!("\x1b[90m{token}\x1b[39m");
                 stdout().flush()?;
             }
 
@@ -180,8 +184,8 @@ impl Model {
                     eos_token_generated = true;
                     break;
                 } else {
-                    let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
-                    print!("{decoded}");
+                    let decoded_token = decode(token_id, &tokenizer, &mut decoder)?;
+                    print!("{decoded_token}");
                     stdout().flush()?;
                 }
             }
@@ -204,7 +208,7 @@ impl Model {
     ) -> Result<Tensor, tenferro_tensor::Error> {
         let token_embedding = self.wte_weight.slice(
             SliceConfig {
-                starts: vec![0, token_id],
+               starts: vec![0, token_id],
                 limits: vec![self.num_e, token_id + 1],
                 strides: vec![1, 1],
             },
@@ -354,8 +358,17 @@ fn tokenize(prompt: &str, tokenizer: &Tokenizer) -> Vec<usize> {
         .collect()
 }
 
-fn decode(encoded_text: &str, decoder: &mut IncrementalUtf8Decoder) -> String {
-    let new_buffer: Vec<u8> = encoded_text
+fn decode(
+    token_id: usize,
+    tokenizer: &Tokenizer,
+    decoder: &mut IncrementalUtf8Decoder,
+) -> Result<String, Box<dyn error::Error>> {
+    let token = tokenizer
+        .token_id_to_token
+        .get(&token_id)
+        .ok_or(format!("unknown token id: {token_id}"))?;
+
+    let new_buffer: Vec<u8> = token
         .chars()
         .map(|encoded| {
             let encoded = encoded as u32;
@@ -372,5 +385,5 @@ fn decode(encoded_text: &str, decoder: &mut IncrementalUtf8Decoder) -> String {
         })
         .collect();
 
-    decoder.decode(new_buffer)
+    Ok(decoder.decode(new_buffer))
 }

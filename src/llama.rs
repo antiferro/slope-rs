@@ -19,7 +19,6 @@ use std::error;
 use std::io::{Write, stdin, stdout};
 use std::iter::zip;
 
-use serde_json::Value;
 use tenferro_cpu::CpuEngine;
 use tenferro_einsum::EinsumOps;
 use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
@@ -83,7 +82,7 @@ pub struct Model {
 impl Model {
     pub fn new(
         tensors: HashMap<String, Tensor>,
-        config: Value,
+        config: serde_json::Value,
     ) -> Result<Self, Box<dyn error::Error>> {
         let mut layers = Vec::new();
         let num_hidden_layers = get_usize(&config, "/num_hidden_layers")?;
@@ -122,7 +121,7 @@ impl Model {
         println!(
             "\x1b[37m\
             The provided model is for chat conversation. \
-            Please type text after \x1b[3mprompt>\x1b[23m and hit enter. \
+            Please type text after \x1b[3mprompt>\x1b[23m and hit the enter key. \
             Control-C to quit.\
             \x1b[39m"
         );
@@ -145,10 +144,9 @@ impl Model {
         loop {
             print!("\x1b[37mprompt>\x1b[39m ");
             stdout().flush()?;
-
-            let mut prompt = String::new();
-            stdin().read_line(&mut prompt)?;
-            let prompt = prompt.trim_end_matches(['\r', '\n']);
+            let mut prompt_buffer = String::new();
+            stdin().read_line(&mut prompt_buffer)?;
+            let prompt = prompt_buffer.trim_end_matches(['\r', '\n']);
 
             // Hardcoded chat template for TinyLlama-1.1B-Chat-v1.0
             // It may not work for the other llama models.
@@ -166,7 +164,6 @@ impl Model {
             prompt_token_ids.extend(tokenize("<|assistant|>\n", &tokenizer));
 
             let mut statistics = Statistics::new();
-
             for sub_position in 0.. {
                 if sub_position < prompt_token_ids.len() {
                     token_id = prompt_token_ids[sub_position];
@@ -191,13 +188,12 @@ impl Model {
                     if token_id == self.eos_token_id {
                         break;
                     } else {
-                        let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
-                        print!("{decoded}");
+                        let decoded_token = decode(token_id, &tokenizer, &mut decoder)?;
+                        print!("{decoded_token}");
                         stdout().flush()?;
                     }
                 }
             }
-
             println!();
             statistics.print();
         }
@@ -400,7 +396,16 @@ fn tokenize(input: &str, tokenizer: &Tokenizer) -> Vec<usize> {
     token_ids
 }
 
-fn decode(token: &str, decoder: &mut IncrementalUtf8Decoder) -> String {
+fn decode(
+    token_id: usize,
+    tokenizer: &Tokenizer,
+    decoder: &mut IncrementalUtf8Decoder,
+) -> Result<String, Box<dyn error::Error>> {
+    let token = tokenizer
+        .token_id_to_token
+        .get(&token_id)
+        .ok_or(format!("unknown token id: {token_id}"))?;
+
     let hex_digits = HashSet::from([
         Some('0'),
         Some('1'),
@@ -421,7 +426,7 @@ fn decode(token: &str, decoder: &mut IncrementalUtf8Decoder) -> String {
     ]);
 
     let mut chars = token.chars();
-    if chars.next() == Some('<')
+    let decoded_token = if chars.next() == Some('<')
         && chars.next() == Some('0')
         && chars.next() == Some('x')
         && hex_digits.contains(&chars.next())
@@ -435,5 +440,6 @@ fn decode(token: &str, decoder: &mut IncrementalUtf8Decoder) -> String {
     } else {
         // `token` is an ordinary token.
         format!("{}{}", decoder.flush(), token.replace("\u{2581}", " "))
-    }
+    };
+    Ok(decoded_token)
 }
