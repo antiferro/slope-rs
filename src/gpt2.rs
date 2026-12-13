@@ -240,32 +240,31 @@ impl Model {
             // num_q is num_e*3.
             let y = [&y, &layer.attn_c_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
             let y = y.add(&layer.attn_c_attn_bias, engine)?; // [num_q]
-            let y = y.reshape(&[self.num_e, 3], engine)?; // [num_e, 3]
 
             let q = y.slice(
                 SliceConfig {
-                    starts: vec![0, 0],
-                    limits: vec![self.num_e, 1],
-                    strides: vec![1, 1],
+                    starts: vec![0],
+                    limits: vec![self.num_e],
+                    strides: vec![1],
                 },
                 engine,
-            )?; // [num_e, 1]
+            )?; // [num_e]
             let k = y.slice(
                 SliceConfig {
-                    starts: vec![0, 1],
-                    limits: vec![self.num_e, 2],
-                    strides: vec![1, 1],
+                    starts: vec![self.num_e],
+                    limits: vec![self.num_e * 2],
+                    strides: vec![1],
                 },
                 engine,
-            )?; // [num_e, 1]
+            )?; // [num_e]
             let v = y.slice(
                 SliceConfig {
-                    starts: vec![0, 2],
-                    limits: vec![self.num_e, 3],
-                    strides: vec![1, 1],
+                    starts: vec![self.num_e * 2],
+                    limits: vec![self.num_e * 3],
+                    strides: vec![1],
                 },
                 engine,
-            )?; // [num_e, 1]
+            )?; // [num_e]
 
             let q = q.reshape(&[self.num_i, self.num_h], engine)?; // [num_i, num_h]
             let k = k.reshape(&[self.num_i, 1, self.num_h], engine)?; // [num_i, 1, num_h]
