@@ -151,13 +151,14 @@ impl Model {
             prompt_buffer.clear();
             stdin().read_line(&mut prompt_buffer)?;
             let prompt = prompt_buffer.trim_end_matches(['\r', '\n']);
+
             if prompt.is_empty() {
                 println!("\x1b[37mPlease type something.\x1b[39m");
             } else {
                 break prompt;
             }
         };
-        let prompt_token_ids = tokenize(prompt, &tokenizer);
+        let prompt_token_ids = tokenize(&tokenizer, prompt);
 
         let mut statistics = Statistics::new();
         let mut eos_token_generated = false;
@@ -168,12 +169,12 @@ impl Model {
                 token_id = prompt_token_ids[position];
                 statistics.num_prompted_tokens += 1;
 
-                let decoded = decode(token_id, &tokenizer, &mut decoder)?;
+                let decoded = decode(&mut decoder, &tokenizer, token_id)?;
                 print!("\x1b[90m{decoded}\x1b[39m");
                 stdout().flush()?;
             }
 
-            let x = self.transformer(token_id, position, &mut caches, &mut engine)?;
+            let x = self.transformer(&mut caches, token_id, position, &mut engine)?;
             statistics.num_processed_tokens += 1;
 
             if position >= prompt_token_ids.len() - 1 {
@@ -184,7 +185,7 @@ impl Model {
                     eos_token_generated = true;
                     break;
                 } else {
-                    let decoded = decode(token_id, &tokenizer, &mut decoder)?;
+                    let decoded = decode(&mut decoder, &tokenizer, token_id)?;
                     print!("{decoded}");
                     stdout().flush()?;
                 }
@@ -201,9 +202,9 @@ impl Model {
 
     fn transformer(
         &self,
+        caches: &mut [Cache],
         token_id: usize,
         position: usize,
-        caches: &mut [Cache],
         engine: &mut CpuEngine,
     ) -> Result<Tensor, tenferro_tensor::Error> {
         let token_embedding = self.wte_weight.slice(
@@ -271,9 +272,12 @@ impl Model {
             let v = v.reshape(&[self.num_i, 1, self.num_h], engine)?; // [num_i, 1, num_h]
 
             // num_p is `position + 1`.
+
+            // KV-cache
             cache.k = Tensor::concatenate(&[&cache.k, &k], 1, engine)?; // [num_i, num_p, num_h]
             cache.v = Tensor::concatenate(&[&cache.v, &v], 1, engine)?; // [num_i, num_p, num_h]
 
+            // Attention
             let y = [&q, &cache.k].einsum("ih,iph->ph", engine)?; // [num_p, num_h]
             let y = y.scale_real(1.0 / (self.num_i as f64).sqrt(), engine)?; // [num_p, num_h]
             let y = y.softmax(0, engine)?; // [num_p, num_h]
@@ -281,7 +285,6 @@ impl Model {
             let y = y.reshape(&[self.num_e], engine)?; // [num_e]
             let y = [&y, &layer.attn_c_proj_weight].einsum("e,Ee->E", engine)?; // [num_e]
             let y = y.add(&layer.attn_c_proj_bias, engine)?; // [num_e]
-
             x = x.add(&y, engine)?; // [num_e]
 
             let y = x.layer_norm(
@@ -292,12 +295,12 @@ impl Model {
                 engine,
             )?; // [num_e]
 
+            // Feed forward
             let y = [&y, &layer.mlp_c_fc_weight].einsum("e,fe->f", engine)?; // [num_f]
             let y = y.add(&layer.mlp_c_fc_bias, engine)?; // [num_f]
             let y = y.gelu_tanh(engine)?; // [num_f]
             let y = [&y, &layer.mlp_c_proj_weight].einsum("f,ef->e", engine)?; // [num_e]
             let y = y.add(&layer.mlp_c_proj_bias, engine)?; // [num_e]
-
             x = x.add(&y, engine)?; // [num_e]
         }
 
@@ -310,14 +313,13 @@ impl Model {
         )?; // [num_e]
 
         let x = [&x, &self.wte_weight].einsum("e,ev->v", engine)?; // [num_v]
-
         Ok(x)
     }
 }
 
-fn tokenize(prompt: &str, tokenizer: &Tokenizer) -> Vec<usize> {
+fn tokenize(tokenizer: &Tokenizer, text: &str) -> Vec<usize> {
     let mut chunks = Vec::new();
-    for (i_line, line) in prompt.split("\n").enumerate() {
+    for (i_line, line) in text.split("\n").enumerate() {
         if i_line >= 1 {
             chunks.push(String::from("\n"));
         }
@@ -359,9 +361,9 @@ fn tokenize(prompt: &str, tokenizer: &Tokenizer) -> Vec<usize> {
 }
 
 fn decode(
-    token_id: usize,
-    tokenizer: &Tokenizer,
     decoder: &mut IncrementalUtf8Decoder,
+    tokenizer: &Tokenizer,
+    token_id: usize,
 ) -> Result<String, Box<dyn error::Error>> {
     let token = tokenizer
         .token_id_to_token

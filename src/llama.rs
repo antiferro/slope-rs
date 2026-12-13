@@ -152,16 +152,16 @@ impl Model {
             // It may not work for the other llama models.
             let mut prompt_token_ids = Vec::new();
             if is_first {
-                prompt_token_ids.extend(tokenize(" <|user|>\n", &tokenizer));
+                prompt_token_ids.extend(tokenize(&tokenizer, " <|user|>\n"));
             } else {
-                prompt_token_ids.extend(tokenize("\n", &tokenizer));
-                prompt_token_ids.extend(tokenize("<|user|>\n", &tokenizer));
+                prompt_token_ids.extend(tokenize(&tokenizer, "\n"));
+                prompt_token_ids.extend(tokenize(&tokenizer, "<|user|>\n"));
             }
             is_first = false;
-            prompt_token_ids.extend(tokenize(prompt, &tokenizer));
+            prompt_token_ids.extend(tokenize(&tokenizer, prompt));
             prompt_token_ids.push(self.eos_token_id);
-            prompt_token_ids.extend(tokenize("\n", &tokenizer));
-            prompt_token_ids.extend(tokenize("<|assistant|>\n", &tokenizer));
+            prompt_token_ids.extend(tokenize(&tokenizer, "\n"));
+            prompt_token_ids.extend(tokenize(&tokenizer, "<|assistant|>\n"));
 
             let mut statistics = Statistics::new();
             for sub_position in 0.. {
@@ -177,7 +177,7 @@ impl Model {
                     stdout().flush()?;
                 };
 
-                let x = self.transformer(token_id, position, &mut caches, &mut engine)?;
+                let x = self.transformer(&mut caches, token_id, position, &mut engine)?;
                 statistics.num_processed_tokens += 1;
                 position += 1;
 
@@ -188,7 +188,7 @@ impl Model {
                     if token_id == self.eos_token_id {
                         break;
                     } else {
-                        let decoded = decode(token_id, &tokenizer, &mut decoder)?;
+                        let decoded = decode(&mut decoder, &tokenizer, token_id)?;
                         print!("{decoded}");
                         stdout().flush()?;
                     }
@@ -201,18 +201,18 @@ impl Model {
 
     fn transformer(
         &self,
+        caches: &mut [Cache],
         token_id: usize,
         position: usize,
-        caches: &mut Vec<Cache>,
         engine: &mut CpuEngine,
     ) -> Result<Tensor, tenferro_tensor::Error> {
         let x = Tensor::from_vec_col_major(
             vec![self.num_i / 2],
-            (0..(self.num_i / 2)).map(|a| a as f32).collect(),
+            (0..(self.num_i as u16 / 2)).map(f32::from).collect(),
         )?; // [num_i÷2]
         let x = x.scale_real(-2.0 / (self.num_i as f64), engine)?; // [num_i÷2]
         let x =
-            Tensor::from_vec_col_major(vec![1], vec![self.rope_theta as f32])?.pow(&x, engine)?; // [num_i÷2]
+            Tensor::from_vec_col_major(vec![], vec![self.rope_theta as f32])?.pow(&x, engine)?; // [num_i÷2]
         let x = x.scale_real(position as f64, engine)?; // [num_i÷2]
 
         let cos_vec = x.cos(engine)?; // [num_i÷2]
@@ -289,6 +289,7 @@ impl Model {
             let q_rotated = Tensor::concatenate(&[&q_half_2.neg(engine)?, &q_half_1], 0, engine)?; // [num_i, num_h]
             let k_rotated = Tensor::concatenate(&[&k_half_2.neg(engine)?, &k_half_1], 0, engine)?; // [num_i, num_k]
 
+            // RoPE
             let q = q
                 .mul(&cos_vec, engine)?
                 .add(&q_rotated.mul(&sin_vec, engine)?, engine)?; // [num_i, num_h]
@@ -301,6 +302,7 @@ impl Model {
 
             let num_p = position + 1;
 
+            // KV-cache
             cache.k = Tensor::concatenate(&[&cache.k, &k], 1, engine)?; // [num_i, num_p, num_k]
             cache.v = Tensor::concatenate(&[&cache.v, &v], 1, engine)?; // [num_i, num_p, num_k]
 
@@ -318,14 +320,13 @@ impl Model {
             let k = k.reshape(&[self.num_i, num_p, self.num_h], engine)?; // [num_i, num_p, num_h]
             let v = v.reshape(&[self.num_i, num_p, self.num_h], engine)?; // [num_i, num_p, num_h]
 
+            // Attention
             let y = [&q, &k].einsum("ih,iph->ph", engine)?; // [num_p, num_h]
             let y = y.scale_real(1.0 / (self.num_i as f64).sqrt(), engine)?; // [num_p, num_h]
             let y = y.softmax(0, engine)?; // [num_p, num_h]
             let y = [&y, &v].einsum("ph,iph->ih", engine)?; // [num_i, num_h]
             let y = y.reshape(&[self.num_e], engine)?; // [num_e]
-
             let y = [&y, &layer.o_proj].einsum("e,eE->E", engine)?; // [num_e]
-
             x = x.add(&y, engine)?; // [num_e]
 
             let y = x.rms_norm(
@@ -336,28 +337,27 @@ impl Model {
                 engine,
             )?; // [num_e]
 
+            // Feed forward
             let z = [&y, &layer.gate_proj].einsum("e,ef->f", engine)?; // [num_f]
             let z = z.silu(engine)?; // [num_f]
             let y = [&y, &layer.up_proj].einsum("e,ef->f", engine)?; // [num_f]
             let y = y.mul(&z, engine)?; // [num_f]
             let y = [&y, &layer.down_proj].einsum("f,fe->e", engine)?; // [num_e]
-
             x = x.add(&y, engine)?; // [num_e]
         }
 
         let x = x.rms_norm(0, Some(&self.norm), None, self.rms_norm_eps, engine)?; // [num_e]
 
         let x = [&x, &self.lm_head].einsum("e,ev->v", engine)?; // [num_v]
-
         Ok(x)
     }
 }
 
-fn tokenize(input: &str, tokenizer: &Tokenizer) -> Vec<usize> {
+fn tokenize(tokenizer: &Tokenizer, text: &str) -> Vec<usize> {
     let mut chunks = Vec::new();
     let mut prev_is_space = true;
     let mut chunk = String::new();
-    for c in input.chars() {
+    for c in text.chars() {
         match c {
             ' ' => {
                 if !prev_is_space {
@@ -400,9 +400,9 @@ fn tokenize(input: &str, tokenizer: &Tokenizer) -> Vec<usize> {
 }
 
 fn decode(
-    token_id: usize,
-    tokenizer: &Tokenizer,
     decoder: &mut IncrementalUtf8Decoder,
+    tokenizer: &Tokenizer,
+    token_id: usize,
 ) -> Result<String, Box<dyn error::Error>> {
     let token = tokenizer
         .token_id_to_token
