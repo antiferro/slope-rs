@@ -17,7 +17,7 @@
 mod decoder;
 mod gpt2;
 mod llama;
-mod model;
+mod loader;
 mod sampler;
 mod statistics;
 mod tokenizer;
@@ -29,9 +29,6 @@ use std::path::Path;
 
 use serde_json::Value;
 
-use crate::gpt2::Gpt2;
-use crate::llama::Llama;
-use crate::model::Model;
 use crate::tokenizer::Tokenizer;
 
 // I've avoided learning about Rust lifetime...
@@ -118,29 +115,44 @@ fn main() -> Result<(), Box<dyn Error>> {
         Tokenizer::from_tokenizer_json(&arguments.model_dir.join("tokenizer.json")).unwrap();
 
     let architecture = config.get("model_type").unwrap().as_str().unwrap();
-    let model = match architecture {
-        "gpt2" => Gpt2::new(tensors, config),
-        "llama" => Llama::new(tensors, config),
+    match architecture {
+        "gpt2" => {
+            let model = match gpt2::Model::new(tensors, config) {
+                Ok(model) => model,
+                Err(error) => {
+                    eprintln!("Sorry, an error occured while loading the model: {error}");
+                    return Ok(());
+                }
+            };
+            match model.run(tokenizer, arguments.temperature, arguments.top_p) {
+                Ok(()) => (),
+                Err(error) => {
+                    eprintln!("Sorry, an error occured while running inference: {error}");
+                    return Ok(());
+                }
+            };
+        }
+        "llama" => {
+            let model = match llama::Model::new(tensors, config) {
+                Ok(model) => model,
+                Err(error) => {
+                    eprintln!("Sorry, an error occured while loading the model: {error}");
+                    return Ok(());
+                }
+            };
+            match model.run(tokenizer, arguments.temperature, arguments.top_p) {
+                Ok(()) => (),
+                Err(error) => {
+                    eprintln!("Sorry, an error occured while running inference: {error}");
+                    return Ok(());
+                }
+            };
+        }
         model_type => {
             eprintln!(
                 "Sorry, this inference engine doesn’t recognize the provided model: \
                 model_type={model_type:?}"
             );
-            return Ok(());
-        }
-    };
-    let model = match model {
-        Ok(model) => model,
-        Err(error) => {
-            eprintln!("Sorry, an error occured while loading the model: {error}");
-            return Ok(());
-        }
-    };
-    match model.run(tokenizer, arguments.temperature, arguments.top_p) {
-        Ok(()) => (),
-        Err(error) => {
-            eprintln!("Sorry, an error occured while running inference: {error}");
-            return Ok(());
         }
     }
 

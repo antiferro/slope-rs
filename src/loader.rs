@@ -19,22 +19,6 @@ use std::error;
 
 use tenferro_runtime::Tensor;
 
-use crate::tokenizer::Tokenizer;
-
-pub trait Model: Sized {
-    fn new(
-        tensors: HashMap<String, Tensor>,
-        config: serde_json::Value,
-    ) -> Result<Self, Box<dyn error::Error>>;
-
-    fn run(
-        &self,
-        tokenizer: Tokenizer,
-        temperature: f64,
-        top_p: f64,
-    ) -> Result<(), Box<dyn error::Error>>;
-}
-
 pub fn get_tensor(
     tensors: &HashMap<String, Tensor>,
     key: &str,
