@@ -379,7 +379,10 @@ fn tokenize(input: &str, tokenizer: &Tokenizer) -> Vec<usize> {
     }
 
     let mut token_ids = Vec::new();
-    let tokens = tokenizer.byte_pair_encode(chunks);
+    let tokens: Vec<_> = chunks
+        .iter()
+        .flat_map(|chunk| tokenizer.byte_pair_encode(chunk))
+        .collect();
     for token in tokens {
         match tokenizer.token_to_token_id.get(&token) {
             Some(token_id) => {

@@ -351,7 +351,10 @@ fn tokenize(prompt: &str, tokenizer: &Tokenizer) -> Vec<usize> {
         }
     }
 
-    let tokens = tokenizer.byte_pair_encode(chunks);
+    let tokens: Vec<_> = chunks
+        .iter()
+        .flat_map(|chunk| tokenizer.byte_pair_encode(chunk))
+        .collect();
     tokens
         .iter()
         .map(|token| tokenizer.token_to_token_id[token])

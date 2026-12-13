@@ -28,10 +28,10 @@ pub struct Tokenizer {
 }
 
 impl Tokenizer {
-    pub fn from_tokenizer_json(json_path: &Path) -> Result<Self, Box<dyn error::Error>> {
+    pub fn new(json_path: &Path) -> Result<Self, Box<dyn error::Error>> {
         let file = File::open(json_path)?;
         let reader = BufReader::new(file);
-        let json: serde_json::Value = serde_json::from_reader(reader).unwrap();
+        let json: serde_json::Value = serde_json::from_reader(reader)?;
 
         let token_to_token_id: HashMap<String, usize> = serde_json::from_value(
             json.pointer("/model/vocab")
@@ -64,46 +64,41 @@ impl Tokenizer {
         })
     }
 
-    pub fn byte_pair_encode(&self, chunks: Vec<String>) -> Vec<String> {
-        let mut tokens = Vec::new();
-        for chunk in chunks {
-            if self.token_to_token_id.contains_key(&chunk) {
-                // `chunk` itself is a valid token.
-                tokens.push(chunk);
-            } else {
-                // `chunk` itself is not a valid token.
-                // Split `chunk` with the merge algorithm.
+    pub fn byte_pair_encode(&self, chunk: &str) -> Vec<String> {
+        if self.token_to_token_id.contains_key(chunk) {
+            // `chunk` is a valid token by its own.
+            vec![String::from(chunk)]
+        } else {
+            // Split `chunk` with the merge algorithm.
 
-                // String fragments
-                let mut fs: Vec<_> = chunk.chars().map(String::from).collect();
+            // String fragments
+            let mut fs: Vec<_> = chunk.chars().map(String::from).collect();
 
-                while fs.len() >= 2 {
-                    let mut best_rank = usize::MAX;
-                    let mut best_pair = None;
+            while fs.len() >= 2 {
+                let mut best_rank = usize::MAX;
+                let mut best_pair = None;
 
-                    for (i, (f1, f2)) in zip(fs.iter(), fs[1..].iter()).enumerate() {
-                        if let Some(rank) = self.merge_to_rank.get(&format!("{f1} {f2}"))
-                            && *rank < best_rank
-                        {
-                            best_rank = *rank;
-                            best_pair = Some((i, (f1, f2)));
-                        }
-                    }
-
-                    if let Some((i, (f1, f2))) = best_pair {
-                        // Merge fragments.
-                        fs[i] = format!("{f1}{f2}");
-                        fs.remove(i + 1);
-                    } else {
-                        // Nothing is left to be merged further.
-                        break;
+                for (i, (f1, f2)) in zip(fs.iter(), fs[1..].iter()).enumerate() {
+                    if let Some(rank) = self.merge_to_rank.get(&format!("{f1} {f2}"))
+                        && *rank < best_rank
+                    {
+                        best_rank = *rank;
+                        best_pair = Some((i, (f1, f2)));
                     }
                 }
 
-                // Every element of `fs` is a valid token at this point.
-                tokens.append(&mut fs);
+                if let Some((i, (f1, f2))) = best_pair {
+                    // Merge fragments.
+                    fs[i] = format!("{f1}{f2}");
+                    fs.remove(i + 1);
+                } else {
+                    // Nothing is left to be merged further.
+                    break;
+                }
             }
+
+            // At this point, every element of `fs` is a valid token.
+            fs
         }
-        tokens
     }
 }

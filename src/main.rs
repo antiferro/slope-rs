@@ -111,23 +111,28 @@ fn main() -> Result<(), Box<dyn Error>> {
         serde_json::from_reader(reader)?
     };
 
-    let tokenizer =
-        Tokenizer::from_tokenizer_json(&arguments.model_dir.join("tokenizer.json")).unwrap();
+    let tokenizer = match Tokenizer::new(&arguments.model_dir.join("tokenizer.json")) {
+        Ok(tokenizer) => tokenizer,
+        Err(err) => {
+            eprintln!("Sorry, an err occured while loading the tokenizer: {err}");
+            return Ok(());
+        }
+    };
 
     let architecture = config.get("model_type").unwrap().as_str().unwrap();
     match architecture {
         "gpt2" => {
             let model = match gpt2::Model::new(tensors, config) {
                 Ok(model) => model,
-                Err(error) => {
-                    eprintln!("Sorry, an error occured while loading the model: {error}");
+                Err(err) => {
+                    eprintln!("Sorry, an err occured while loading the model: {err}");
                     return Ok(());
                 }
             };
             match model.run(tokenizer, arguments.temperature, arguments.top_p) {
                 Ok(()) => (),
-                Err(error) => {
-                    eprintln!("Sorry, an error occured while running inference: {error}");
+                Err(err) => {
+                    eprintln!("Sorry, an error occured while running inference: {err}");
                     return Ok(());
                 }
             };
@@ -135,15 +140,15 @@ fn main() -> Result<(), Box<dyn Error>> {
         "llama" => {
             let model = match llama::Model::new(tensors, config) {
                 Ok(model) => model,
-                Err(error) => {
-                    eprintln!("Sorry, an error occured while loading the model: {error}");
+                Err(err) => {
+                    eprintln!("Sorry, an error occured while loading the model: {err}");
                     return Ok(());
                 }
             };
             match model.run(tokenizer, arguments.temperature, arguments.top_p) {
                 Ok(()) => (),
-                Err(error) => {
-                    eprintln!("Sorry, an error occured while running inference: {error}");
+                Err(err) => {
+                    eprintln!("Sorry, an error occured while running inference: {err}");
                     return Ok(());
                 }
             };
