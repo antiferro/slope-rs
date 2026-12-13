@@ -208,7 +208,7 @@ impl Model {
     ) -> Result<Tensor, tenferro_tensor::Error> {
         let token_embedding = self.wte_weight.slice(
             SliceConfig {
-               starts: vec![0, token_id],
+                starts: vec![0, token_id],
                 limits: vec![self.num_e, token_id + 1],
                 strides: vec![1, 1],
             },

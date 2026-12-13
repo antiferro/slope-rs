@@ -117,14 +117,43 @@ fn main() -> Result<(), Box<dyn Error>> {
     let architecture = config.get("model_type").unwrap().as_str().unwrap();
     match architecture {
         "gpt2" => {
-            let model = gpt2::Model::new(tensors, config)?;
-            model.run(tokenizer, arguments.temperature, arguments.top_p)?;
+            let model = match gpt2::Model::new(tensors, config) {
+                Ok(model) => model,
+                Err(error) => {
+                    eprintln!("Sorry, an error occured while loading the model: {error}");
+                    return Ok(());
+                }
+            };
+            match model.run(tokenizer, arguments.temperature, arguments.top_p) {
+                Ok(()) => (),
+                Err(error) => {
+                    eprintln!("Sorry, an error occured while running inference: {error}");
+                    return Ok(());
+                }
+            };
         }
         "llama" => {
-            let model = llama::Model::new(tensors, config)?;
-            model.run(tokenizer, arguments.temperature, arguments.top_p)?;
+            let model = match llama::Model::new(tensors, config) {
+                Ok(model) => model,
+                Err(error) => {
+                    eprintln!("Sorry, an error occured while loading the model: {error}");
+                    return Ok(());
+                }
+            };
+            match model.run(tokenizer, arguments.temperature, arguments.top_p) {
+                Ok(()) => (),
+                Err(error) => {
+                    eprintln!("Sorry, an error occured while running inference: {error}");
+                    return Ok(());
+                }
+            };
         }
-        architecture => panic!("unrecognized architecture {architecture}"),
+        model_type => {
+            eprintln!(
+                "Sorry, this inference engine doesn’t recognize the provided model: \
+                model_type={model_type:?}"
+            );
+        }
     }
 
     Ok(())
