@@ -188,8 +188,8 @@ impl Model {
                     if token_id == self.eos_token_id {
                         break;
                     } else {
-                        let decoded_token = decode(token_id, &tokenizer, &mut decoder)?;
-                        print!("{decoded_token}");
+                        let decoded = decode(token_id, &tokenizer, &mut decoder)?;
+                        print!("{decoded}");
                         stdout().flush()?;
                     }
                 }
@@ -429,7 +429,7 @@ fn decode(
     ]);
 
     let mut chars = token.chars();
-    let decoded_token = if chars.next() == Some('<')
+    let decoded = if chars.next() == Some('<')
         && chars.next() == Some('0')
         && chars.next() == Some('x')
         && hex_digits.contains(&chars.next())
@@ -444,5 +444,6 @@ fn decode(
         // `token` is an ordinary token.
         format!("{}{}", decoder.flush(), token.replace("\u{2581}", " "))
     };
-    Ok(decoded_token)
+    let decoded = decoded.replace(|a: char| a != '\n' && a.is_control(), "");
+    Ok(decoded)
 }

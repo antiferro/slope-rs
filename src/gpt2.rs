@@ -168,8 +168,8 @@ impl Model {
                 token_id = prompt_token_ids[position];
                 statistics.num_prompted_tokens += 1;
 
-                let token = decode(token_id, &tokenizer, &mut decoder)?;
-                print!("\x1b[90m{token}\x1b[39m");
+                let decoded = decode(token_id, &tokenizer, &mut decoder)?;
+                print!("\x1b[90m{decoded}\x1b[39m");
                 stdout().flush()?;
             }
 
@@ -184,8 +184,8 @@ impl Model {
                     eos_token_generated = true;
                     break;
                 } else {
-                    let decoded_token = decode(token_id, &tokenizer, &mut decoder)?;
-                    print!("{decoded_token}");
+                    let decoded = decode(token_id, &tokenizer, &mut decoder)?;
+                    print!("{decoded}");
                     stdout().flush()?;
                 }
             }
@@ -388,5 +388,7 @@ fn decode(
         })
         .collect();
 
-    Ok(decoder.decode(new_buffer))
+    let decoded = decoder.decode(new_buffer);
+    let decoded = decoded.replace(|a: char| a != '\n' && a.is_control(), "");
+    Ok(decoded)
 }
