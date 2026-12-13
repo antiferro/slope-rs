@@ -131,6 +131,7 @@ impl Model {
             \x1b[39m"
         );
 
+        let mut token_id = usize::MAX;
         let mut engine = CpuEngine::serial();
         let mut decoder = IncrementalUtf8Decoder::new();
 
@@ -144,24 +145,20 @@ impl Model {
         }
 
         print!("\x1b[37mprompt>\x1b[39m ");
-        stdout().flush().unwrap();
-
+        stdout().flush()?;
         let mut prompt = String::new();
-        stdin().read_line(&mut prompt).unwrap();
+        stdin().read_line(&mut prompt)?;
         let prompt = prompt.trim_end_matches(['\r', '\n']);
 
         let prompt_token_ids = tokenize(prompt, &tokenizer);
         if prompt_token_ids.is_empty() {
-            eprintln!("The prompt shouldn’t be empty.");
-            return Ok(());
+            return Err("the prompt shouldn’t be empty".into());
         }
-
-        let mut token_id = 0usize;
 
         let mut statistics = Statistics::new();
         let mut eos_token_generated = false;
         print!("\x1b[37moutput>\x1b[39m ");
-        stdout().flush().unwrap();
+        stdout().flush()?;
         for position in 0..self.n_ctx {
             if position < prompt_token_ids.len() {
                 token_id = prompt_token_ids[position];
@@ -169,14 +166,14 @@ impl Model {
 
                 let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
                 print!("\x1b[90m{decoded}\x1b[39m");
-                stdout().flush().unwrap();
+                stdout().flush()?;
             }
 
             let x = self.transformer(token_id, position, &mut caches, &mut engine)?;
             statistics.num_processed_tokens += 1;
 
             if position >= prompt_token_ids.len() - 1 {
-                token_id = sample_next_token_id(&x, temperature, top_p, &mut engine).unwrap();
+                token_id = sample_next_token_id(&x, temperature, top_p, &mut engine)?;
                 statistics.num_generated_tokens += 1;
 
                 if token_id == self.eos_token_id {
@@ -185,7 +182,7 @@ impl Model {
                 } else {
                     let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
                     print!("{decoded}");
-                    stdout().flush().unwrap();
+                    stdout().flush()?;
                 }
             }
         }

@@ -127,6 +127,7 @@ impl Model {
             \x1b[39m"
         );
 
+        let mut token_id = usize::MAX;
         let mut engine = CpuEngine::serial();
         let mut decoder = IncrementalUtf8Decoder::new();
 
@@ -139,53 +140,52 @@ impl Model {
             caches.push(cache)
         }
 
-        let mut pos = 0usize;
-        let mut first = true;
+        let mut is_first = true;
+        let mut position = 0usize;
         loop {
             print!("\x1b[37mprompt>\x1b[39m ");
-            stdout().flush().unwrap();
+            stdout().flush()?;
+
             let mut prompt = String::new();
-            stdin().read_line(&mut prompt).unwrap();
-            prompt.pop(); // Remove new line at the end of the string.
+            stdin().read_line(&mut prompt)?;
+            let prompt = prompt.trim_end_matches(['\r', '\n']);
 
-            let mut ids = Vec::new();
-            if first {
-                ids.extend(tokenize(String::from(" <|user|>\n"), &tokenizer));
+            // Hardcoded chat template for TinyLlama-1.1B-Chat-v1.0
+            // It may not work for the other llama models.
+            let mut prompt_token_ids = Vec::new();
+            if is_first {
+                prompt_token_ids.extend(tokenize(" <|user|>\n", &tokenizer));
             } else {
-                ids.extend(tokenize(String::from("\n"), &tokenizer));
-                ids.extend(tokenize(String::from("<|user|>\n"), &tokenizer));
+                prompt_token_ids.extend(tokenize("\n", &tokenizer));
+                prompt_token_ids.extend(tokenize("<|user|>\n", &tokenizer));
             }
-            first = false;
-            ids.extend(tokenize(prompt, &tokenizer));
-            ids.push(self.eos_token_id);
-            ids.extend(tokenize(String::from("\n"), &tokenizer));
-            ids.extend(tokenize(String::from("<|assistant|>\n"), &tokenizer));
-
-            let mut token_id = 0usize;
+            is_first = false;
+            prompt_token_ids.extend(tokenize(prompt, &tokenizer));
+            prompt_token_ids.push(self.eos_token_id);
+            prompt_token_ids.extend(tokenize("\n", &tokenizer));
+            prompt_token_ids.extend(tokenize("<|assistant|>\n", &tokenizer));
 
             let mut statistics = Statistics::new();
-            for position_sub in 0.. {
-                // 0.. Good syntax Rust!
 
-                if position_sub < ids.len() {
-                    token_id = ids[position_sub];
+            for sub_position in 0.. {
+                if sub_position < prompt_token_ids.len() {
+                    token_id = prompt_token_ids[sub_position];
                     statistics.num_prompted_tokens += 1;
 
-                    // Ansi magic!
-                    if position_sub == ids.len() - 1 {
+                    if sub_position == prompt_token_ids.len() - 1 {
                         print!("\x1b[K");
                     } else {
-                        print!("{}\r", ['|', '/', '-', '\\'][position_sub % 4]);
+                        print!("{}\r", ['|', '/', '-', '\\'][sub_position % 4]);
                     }
-                    stdout().flush().unwrap();
+                    stdout().flush()?;
                 };
 
-                let x = self.transformer(token_id, pos, &mut caches, &mut engine)?;
+                let x = self.transformer(token_id, position, &mut caches, &mut engine)?;
                 statistics.num_processed_tokens += 1;
-                pos += 1;
+                position += 1;
 
-                if position_sub >= ids.len() - 1 {
-                    token_id = sample_next_token_id(&x, temperature, top_p, &mut engine).unwrap();
+                if sub_position >= prompt_token_ids.len() - 1 {
+                    token_id = sample_next_token_id(&x, temperature, top_p, &mut engine)?;
                     statistics.num_generated_tokens += 1;
 
                     if token_id == self.eos_token_id {
@@ -193,15 +193,14 @@ impl Model {
                     } else {
                         let decoded = decode(&tokenizer.token_id_to_token[&token_id], &mut decoder);
                         print!("{decoded}");
-                        stdout().flush().unwrap();
+                        stdout().flush()?;
                     }
                 }
             }
+
             println!();
             statistics.print();
         }
-
-        Ok(())
     }
 
     fn transformer(
@@ -358,7 +357,7 @@ impl Model {
     }
 }
 
-fn tokenize(input: String, tokenizer: &Tokenizer) -> Vec<usize> {
+fn tokenize(input: &str, tokenizer: &Tokenizer) -> Vec<usize> {
     let mut chunks = Vec::new();
     let mut prev_is_space = true;
     let mut chunk = String::new();
