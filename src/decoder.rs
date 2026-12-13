@@ -39,17 +39,22 @@ impl IncrementalUtf8Decoder {
                     return decoded;
                 }
                 Err(err) => {
-                    let (valid_bytes, remaining_bytes) = utf8_bytes.split_at(err.valid_up_to());
+                    let (valid_utf8_bytes, invalid_utf8_bytes) =
+                        utf8_bytes.split_at(err.valid_up_to());
 
-                    let valid_str = str::from_utf8(valid_bytes).unwrap();
+                    let valid_str = str::from_utf8(valid_utf8_bytes).unwrap();
                     decoded.push_str(valid_str);
 
-                    if let Some(invalid_len) = err.error_len() {
-                        decoded.push(char::REPLACEMENT_CHARACTER);
-                        utf8_bytes = remaining_bytes[invalid_len..].to_vec();
-                    } else {
-                        self.unfinished_utf8_bytes = remaining_bytes.to_vec();
-                        return decoded;
+                    match err.error_len() {
+                        None => {
+                            self.unfinished_utf8_bytes = invalid_utf8_bytes.to_vec();
+                            return decoded;
+                        }
+                        Some(error_len) => {
+                            decoded.push(char::REPLACEMENT_CHARACTER);
+
+                            utf8_bytes = invalid_utf8_bytes[error_len..].to_vec();
+                        }
                     }
                 }
             }
@@ -57,11 +62,11 @@ impl IncrementalUtf8Decoder {
     }
 
     pub fn flush(&mut self) -> String {
-        if !self.unfinished_utf8_bytes.is_empty() {
+        if self.unfinished_utf8_bytes.is_empty() {
+            String::from("")
+        } else {
             self.unfinished_utf8_bytes.clear();
             String::from(char::REPLACEMENT_CHARACTER)
-        } else {
-            String::from("")
         }
     }
 }
