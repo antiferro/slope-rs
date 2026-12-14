@@ -355,44 +355,44 @@ impl Model {
 
 fn tokenize(tokenizer: &Tokenizer, text: &str) -> Vec<usize> {
     let mut chunks = Vec::new();
+    let mut buffer = String::new();
     let mut prev_is_space = true;
-    let mut chunk = String::new();
-    for c in text.chars() {
-        match c {
+    for a in text.chars() {
+        match a {
             ' ' => {
                 if !prev_is_space {
-                    chunks.push(chunk.clone());
-                    chunk.clear();
+                    chunks.push(buffer.clone());
+                    buffer.clear();
                 };
 
-                chunk.push('\u{2581}');
+                buffer.push('\u{2581}');
                 prev_is_space = true;
             }
-            c => {
-                chunk.push(c);
+            a => {
+                buffer.push(a);
                 prev_is_space = false;
             }
         }
     }
-    if !chunk.is_empty() {
-        chunks.push(chunk);
+    if !buffer.is_empty() {
+        chunks.push(buffer);
     }
 
-    let mut token_ids = Vec::new();
-    let tokens: Vec<_> = chunks
+    let tokens = chunks
         .iter()
-        .flat_map(|chunk| tokenizer.byte_pair_encode(chunk))
-        .collect();
+        .flat_map(|chunk| tokenizer.byte_pair_encode(chunk));
+
+    let mut token_ids = Vec::new();
     for token in tokens {
         match tokenizer.token_to_token_id.get(&token) {
-            Some(token_id) => {
-                token_ids.push(*token_id);
-            }
             None => {
                 // Fallback to hex.
                 for byte in token.bytes() {
                     token_ids.push(tokenizer.token_to_token_id[&format!("<0x{byte:02X}>")]);
                 }
+            }
+            Some(token_id) => {
+                token_ids.push(*token_id);
             }
         }
     }

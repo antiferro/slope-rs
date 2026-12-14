@@ -325,12 +325,12 @@ fn tokenize(tokenizer: &Tokenizer, text: &str) -> Vec<usize> {
         }
 
         for (i_word, word) in line.split(" ").enumerate() {
-            let text = if i_word == 0 && !word.is_empty() {
-                word
-            } else if i_word >= 1 {
+            let text = if i_word >= 1 {
                 &format!(" {word}")
-            } else {
+            } else if word.is_empty() {
                 continue;
+            } else {
+                word
             };
 
             let mut chunk = String::new();
@@ -350,13 +350,10 @@ fn tokenize(tokenizer: &Tokenizer, text: &str) -> Vec<usize> {
         }
     }
 
-    let tokens: Vec<_> = chunks
+    chunks
         .iter()
         .flat_map(|chunk| tokenizer.byte_pair_encode(chunk))
-        .collect();
-    tokens
-        .iter()
-        .map(|token| tokenizer.token_to_token_id[token])
+        .map(|token| tokenizer.token_to_token_id[&token])
         .collect()
 }
 
