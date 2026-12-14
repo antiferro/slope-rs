@@ -1,15 +1,14 @@
 [package]
 name = "slope-rs"
 edition = "2024"
+license = "AGPL-3.0-or-later"
 
 [dependencies]
+antiferro-pretty = { git = "https://github.com/krswm/antiferro-pretty.git" }
 rand = "0.10"
-serde = { version = "1.0", features = ["derive"] }
+safetenferro = { git = "https://github.com/krswm/safetenferro.git" }
 serde_json = "1.0"
 tenferro-cpu = "0.13"
 tenferro-einsum = "0.13"
 tenferro-runtime = "0.13"
 tenferro-tensor = "0.13"
-
-safetenferro = { git = "https://github.com/krswm/safetenferro.git" }
-antiferro-pretty = { git = "https://github.com/krswm/antiferro-pretty.git" }
