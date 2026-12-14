@@ -22,14 +22,12 @@ mod sampler;
 mod statistics;
 mod tokenizer;
 
-use std::error::Error;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
+use std::process::exit;
 
-use serde_json::Value;
-
-use crate::tokenizer::Tokenizer;
+use tokenizer::Tokenizer;
 
 // I've avoided learning about Rust lifetime...
 //  I'll change that!
@@ -44,7 +42,7 @@ struct Arguments<'a> {
 //   [--top-p <top-p>]
 //   <path/to/model> [<prompt>]
 
-fn main() -> Result<(), Box<dyn Error>> {
+fn main() {
     let args: Vec<String> = std::env::args().collect();
     let mut i = 0;
 
@@ -99,67 +97,98 @@ fn main() -> Result<(), Box<dyn Error>> {
         model_dir,
     };
 
+    // -+-+-+-+-
+
     let tensors = {
         let path = arguments.model_dir.join("model.safetensors");
-        safetenferro::load_safetensors_permuted(path)?
+        match safetenferro::load_safetensors_permuted(path) {
+            Ok(tensors) => tensors,
+            Err(err) => {
+                eprintln!("Sorry, an error occured while loading model.safetensors.");
+                eprintln!("{err:?}");
+                exit(1);
+            }
+        }
     };
 
-    let config: Value = {
+    let config: serde_json::Value = {
         let path = arguments.model_dir.join("config.json");
-        let file = File::open(path)?;
+        let file = match File::open(path) {
+            Ok(config) => config,
+            Err(err) => {
+                eprintln!("Sorry, an error occured while loading config.json.");
+                eprintln!("{err:?}");
+                exit(1);
+            }
+        };
         let reader = BufReader::new(file);
-        serde_json::from_reader(reader)?
+        match serde_json::from_reader(reader) {
+            Ok(config) => config,
+            Err(err) => {
+                eprintln!("Sorry, an error occured while loading config.json.");
+                eprintln!("{err:?}");
+                exit(1);
+            }
+        }
     };
 
     let tokenizer = match Tokenizer::new(&arguments.model_dir.join("tokenizer.json")) {
         Ok(tokenizer) => tokenizer,
         Err(err) => {
-            eprintln!("Sorry, an err occured while loading the tokenizer: {err}");
-            return Ok(());
+            eprintln!("Sorry, an error occured while loading tokenizer.json.");
+            eprintln!("{err:?}");
+            exit(1);
         }
     };
 
-    let architecture = config.get("model_type").unwrap().as_str().unwrap();
-    match architecture {
-        "gpt2" => {
+    let model_type = match config.pointer("/model_type") {
+        Some(model_type) => model_type,
+        None => {
+            eprintln!("Sorry, this inference engine doesn’t recognize the provided model.");
+            eprintln!("/model_type is missing from config.json");
+            exit(1);
+        }
+    };
+    match model_type.as_str() {
+        Some("gpt2") => {
             let model = match gpt2::Model::new(tensors, config) {
                 Ok(model) => model,
                 Err(err) => {
-                    eprintln!("Sorry, an err occured while loading the model: {err}");
-                    return Ok(());
+                    eprintln!("Sorry, an error occured while loading the model.");
+                    eprintln!("{err:?}");
+                    exit(1);
                 }
             };
-            match model.run(tokenizer, arguments.temperature, arguments.top_p) {
-                Ok(()) => (),
-                Err(err) => {
-                    eprintln!("Sorry, an error occured while running inference: {err}");
-                    return Ok(());
-                }
+            if let Err(err) = model.run(tokenizer, arguments.temperature, arguments.top_p) {
+                eprintln!("Sorry, an error occured while running inference.");
+                eprintln!("{err:?}");
+                exit(1);
             };
         }
-        "llama" => {
+        Some("llama") => {
             let model = match llama::Model::new(tensors, config) {
                 Ok(model) => model,
                 Err(err) => {
-                    eprintln!("Sorry, an error occured while loading the model: {err}");
-                    return Ok(());
+                    eprintln!("Sorry, an error occured while loading the model.");
+                    eprintln!("{err:?}");
+                    exit(1);
                 }
             };
-            match model.run(tokenizer, arguments.temperature, arguments.top_p) {
-                Ok(()) => (),
-                Err(err) => {
-                    eprintln!("Sorry, an error occured while running inference: {err}");
-                    return Ok(());
-                }
+            if let Err(err) = model.run(tokenizer, arguments.temperature, arguments.top_p) {
+                eprintln!("Sorry, an error occured while running inference.");
+                eprintln!("{err:?}");
+                exit(1);
             };
         }
-        model_type => {
-            eprintln!(
-                "Sorry, this inference engine doesn’t recognize the provided model: \
-                model_type={model_type:?}"
-            );
+        Some(model_type) => {
+            eprintln!("Sorry, this inference engine doesn’t recognize the provided model.");
+            eprintln!("model_type: {model_type:?}");
+            exit(1);
+        }
+        None => {
+            eprintln!("Sorry, this inference engine doesn’t recognize the provided model.");
+            eprintln!("failed to obtain /model_type from config.json");
+            exit(1);
         }
     }
-
-    Ok(())
 }
