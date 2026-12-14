@@ -149,7 +149,10 @@ impl Model {
             print!("\x1b[37mprompt>\x1b[39m ");
             stdout().flush()?;
             prompt_buffer.clear();
-            stdin().read_line(&mut prompt_buffer)?;
+            if stdin().read_line(&mut prompt_buffer).is_err() {
+                println!("\x1b[37mFailed to read your input. Please type again.\x1b[39m");
+                continue;
+            };
             let prompt = prompt_buffer.trim_end_matches(['\r', '\n']);
 
             if prompt.is_empty() {

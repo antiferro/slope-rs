@@ -145,7 +145,10 @@ impl Model {
             print!("\x1b[37mprompt>\x1b[39m ");
             stdout().flush()?;
             let mut prompt_buffer = String::new();
-            stdin().read_line(&mut prompt_buffer)?;
+            if stdin().read_line(&mut prompt_buffer).is_err() {
+                println!("\x1b[37mFailed to read your input. Please type again.\x1b[39m");
+                continue;
+            };
             let prompt = prompt_buffer.trim_end_matches(['\r', '\n']);
 
             // Hardcoded chat template for TinyLlama-1.1B-Chat-v1.0
