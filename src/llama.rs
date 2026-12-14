@@ -152,16 +152,16 @@ impl Model {
             // It may not work for the other llama models.
             let mut prompt_token_ids = Vec::new();
             if is_first {
-                prompt_token_ids.extend(tokenize(&tokenizer, " <|user|>\n"));
+                prompt_token_ids.extend(tokenize(&tokenizer, " <|user|>\n")?);
             } else {
-                prompt_token_ids.extend(tokenize(&tokenizer, "\n"));
-                prompt_token_ids.extend(tokenize(&tokenizer, "<|user|>\n"));
+                prompt_token_ids.extend(tokenize(&tokenizer, "\n")?);
+                prompt_token_ids.extend(tokenize(&tokenizer, "<|user|>\n")?);
             }
             is_first = false;
-            prompt_token_ids.extend(tokenize(&tokenizer, prompt));
+            prompt_token_ids.extend(tokenize(&tokenizer, prompt)?);
             prompt_token_ids.push(self.eos_token_id);
-            prompt_token_ids.extend(tokenize(&tokenizer, "\n"));
-            prompt_token_ids.extend(tokenize(&tokenizer, "<|assistant|>\n"));
+            prompt_token_ids.extend(tokenize(&tokenizer, "\n")?);
+            prompt_token_ids.extend(tokenize(&tokenizer, "<|assistant|>\n")?);
 
             let mut statistics = Statistics::new();
             for sub_position in 0.. {
@@ -353,7 +353,7 @@ impl Model {
     }
 }
 
-fn tokenize(tokenizer: &Tokenizer, text: &str) -> Vec<usize> {
+fn tokenize(tokenizer: &Tokenizer, text: &str) -> Result<Vec<usize>, Box<dyn error::Error>> {
     let mut chunks = Vec::new();
     let mut buffer = String::new();
     let mut prev_is_space = true;
@@ -386,9 +386,14 @@ fn tokenize(tokenizer: &Tokenizer, text: &str) -> Vec<usize> {
     for token in tokens {
         match tokenizer.token_to_token_id.get(&token) {
             None => {
-                // Fallback to hex.
-                for byte in token.bytes() {
-                    token_ids.push(tokenizer.token_to_token_id[&format!("<0x{byte:02X}>")]);
+                // Fall back to hex tokens.
+                for utf8_byte in token.bytes() {
+                    let token = format!("<0x{utf8_byte:02X}>");
+                    let token_id = tokenizer
+                        .token_to_token_id
+                        .get(&token)
+                        .ok_or("unknown token: {token:?}")?;
+                    token_ids.push(*token_id);
                 }
             }
             Some(token_id) => {
@@ -396,7 +401,7 @@ fn tokenize(tokenizer: &Tokenizer, text: &str) -> Vec<usize> {
             }
         }
     }
-    token_ids
+    Ok(token_ids)
 }
 
 fn decode(
@@ -437,11 +442,10 @@ fn decode(
         && chars.next() == Some('>')
         && chars.next().is_none()
     {
-        // `token` is a special token like "<0x0A>".
-        let byte = u8::from_str_radix(&token[3..5], 16).unwrap();
-        decoder.decode(vec![byte])
+        // `token` is a hex token like "<0x0A>".
+        let utf8_byte = u8::from_str_radix(&token[3..5], 16).unwrap();
+        decoder.decode(vec![utf8_byte])
     } else {
-        // `token` is an ordinary token.
         format!("{}{}", decoder.flush(), token.replace("\u{2581}", " "))
     };
     let decoded = decoded.replace(|a: char| a != '\n' && a.is_control(), "");
