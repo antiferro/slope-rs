@@ -16,14 +16,13 @@
 
 use rand::random_range;
 use tenferro_runtime::{CoreOps, Engine, Tensor};
-use tenferro_tensor::Error;
 
 pub fn sample_next_token_id(
     x: &Tensor,
     temperature: f64,
     top_p: f64,
     engine: &mut dyn Engine,
-) -> Result<usize, Error> {
+) -> Result<usize, tenferro_tensor::Error> {
     assert_eq!(x.shape().len(), 1);
     assert!(temperature >= 0.0);
     assert!((0.0..=1.0).contains(&top_p));

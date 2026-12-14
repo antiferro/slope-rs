@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use std::collections::HashMap;
-use std::error;
+use std::error::Error;
 use std::fs::File;
 use std::io::BufReader;
 use std::iter::zip;
@@ -28,7 +28,7 @@ pub struct Tokenizer {
 }
 
 impl Tokenizer {
-    pub fn new(json_path: &Path) -> Result<Self, Box<dyn error::Error>> {
+    pub fn new(json_path: &Path) -> Result<Self, Box<dyn Error>> {
         let file = File::open(json_path)?;
         let reader = BufReader::new(file);
         let json: serde_json::Value = serde_json::from_reader(reader)?;

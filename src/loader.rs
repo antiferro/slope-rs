@@ -15,21 +15,18 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use std::collections::HashMap;
-use std::error;
+use std::error::Error;
 
 use tenferro_runtime::Tensor;
 
-pub fn get_tensor(
-    tensors: &HashMap<String, Tensor>,
-    key: &str,
-) -> Result<Tensor, Box<dyn error::Error>> {
+pub fn get_tensor(tensors: &HashMap<String, Tensor>, key: &str) -> Result<Tensor, Box<dyn Error>> {
     Ok(tensors
         .get(key)
         .ok_or(format!("{key} is missing from model.safetensors"))?
         .duplicate()?)
 }
 
-pub fn get_f64(config: &serde_json::Value, pointer: &str) -> Result<f64, Box<dyn error::Error>> {
+pub fn get_f64(config: &serde_json::Value, pointer: &str) -> Result<f64, Box<dyn Error>> {
     Ok(config
         .pointer(pointer)
         .ok_or(format!("{pointer} is missing from config.json"))?
@@ -37,10 +34,7 @@ pub fn get_f64(config: &serde_json::Value, pointer: &str) -> Result<f64, Box<dyn
         .ok_or(format!("failed to obtain {pointer} from config.json"))?)
 }
 
-pub fn get_usize(
-    config: &serde_json::Value,
-    pointer: &str,
-) -> Result<usize, Box<dyn error::Error>> {
+pub fn get_usize(config: &serde_json::Value, pointer: &str) -> Result<usize, Box<dyn Error>> {
     Ok(config
         .pointer(pointer)
         .ok_or(format!("{pointer} is missing from config.json"))?

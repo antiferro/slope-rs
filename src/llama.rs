@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use std::collections::{HashMap, HashSet};
-use std::error;
+use std::error::Error;
 use std::io::{Write, stdin, stdout};
 use std::iter::zip;
 
@@ -48,7 +48,7 @@ struct Layer {
 
 impl Layer {
     #[rustfmt::skip]
-    fn new(tensors: &HashMap<String, Tensor>, i: usize) -> Result<Self, Box<dyn error::Error>> {
+    fn new(tensors: &HashMap<String, Tensor>, i: usize) -> Result<Self, Box<dyn Error>> {
         Ok(Self {
             input_layernorm:          get_tensor(tensors, &format!("model.layers.{i}.input_layernorm.weight"         ))?,
             q_proj:                   get_tensor(tensors, &format!("model.layers.{i}.self_attn.q_proj.weight"        ))?,
@@ -83,7 +83,7 @@ impl Model {
     pub fn new(
         tensors: HashMap<String, Tensor>,
         config: serde_json::Value,
-    ) -> Result<Self, Box<dyn error::Error>> {
+    ) -> Result<Self, Box<dyn Error>> {
         let mut layers = Vec::new();
         let num_hidden_layers = get_usize(&config, "/num_hidden_layers")?;
         for i in 0..num_hidden_layers {
@@ -117,7 +117,7 @@ impl Model {
         tokenizer: Tokenizer,
         temperature: f64,
         top_p: f64,
-    ) -> Result<(), Box<dyn error::Error>> {
+    ) -> Result<(), Box<dyn Error>> {
         println!(
             "\x1b[37m\
             The provided model is for chat conversation. \
@@ -353,7 +353,7 @@ impl Model {
     }
 }
 
-fn tokenize(tokenizer: &Tokenizer, text: &str) -> Result<Vec<usize>, Box<dyn error::Error>> {
+fn tokenize(tokenizer: &Tokenizer, text: &str) -> Result<Vec<usize>, Box<dyn Error>> {
     let mut chunks = Vec::new();
     let mut buffer = String::new();
     let mut prev_is_space = true;
@@ -408,7 +408,7 @@ fn decode(
     decoder: &mut IncrementalUtf8Decoder,
     tokenizer: &Tokenizer,
     token_id: usize,
-) -> Result<String, Box<dyn error::Error>> {
+) -> Result<String, Box<dyn Error>> {
     let token = tokenizer
         .token_id_to_token
         .get(&token_id)

@@ -15,7 +15,7 @@
 // along with this program.  If not, see <https://www.gnu.org/licenses/>.
 
 use std::collections::HashMap;
-use std::error;
+use std::error::Error;
 use std::io::{Write, stdin, stdout};
 use std::iter::zip;
 
@@ -51,7 +51,7 @@ struct Layer {
 
 impl Layer {
     #[rustfmt::skip]
-    fn new(tensors: &HashMap<String, Tensor>, i: usize) -> Result<Self, Box<dyn error::Error>> {
+    fn new(tensors: &HashMap<String, Tensor>, i: usize) -> Result<Self, Box<dyn Error>> {
         Ok(Self {
             ln_1_weight:        get_tensor(tensors, &format!("h.{i}.ln_1.weight"       ))?,
             ln_1_bias:          get_tensor(tensors, &format!("h.{i}.ln_1.bias"         ))?,
@@ -89,7 +89,7 @@ impl Model {
     pub fn new(
         tensors: HashMap<String, Tensor>,
         config: serde_json::Value,
-    ) -> Result<Self, Box<dyn error::Error>> {
+    ) -> Result<Self, Box<dyn Error>> {
         let mut layers = Vec::new();
         let n_layer = get_usize(&config, "/n_layer")?;
         for i in 0..n_layer {
@@ -122,7 +122,7 @@ impl Model {
         tokenizer: Tokenizer,
         temperature: f64,
         top_p: f64,
-    ) -> Result<(), Box<dyn error::Error>> {
+    ) -> Result<(), Box<dyn Error>> {
         println!(
             "\x1b[37m\
             The provided model is for text completion. \
@@ -317,7 +317,7 @@ impl Model {
     }
 }
 
-fn tokenize(tokenizer: &Tokenizer, text: &str) -> Result<Vec<usize>, Box<dyn error::Error>> {
+fn tokenize(tokenizer: &Tokenizer, text: &str) -> Result<Vec<usize>, Box<dyn Error>> {
     let mut chunks = Vec::new();
     for (i_line, line) in text.split("\n").enumerate() {
         if i_line >= 1 {
@@ -371,7 +371,7 @@ fn decode(
     decoder: &mut IncrementalUtf8Decoder,
     tokenizer: &Tokenizer,
     token_id: usize,
-) -> Result<String, Box<dyn error::Error>> {
+) -> Result<String, Box<dyn Error>> {
     let token = tokenizer
         .token_id_to_token
         .get(&token_id)
