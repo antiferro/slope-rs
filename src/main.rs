@@ -22,6 +22,7 @@ mod sampler;
 mod statistics;
 mod tokenizer;
 
+use std::error::Error;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
@@ -29,57 +30,48 @@ use std::process::exit;
 
 use tokenizer::Tokenizer;
 
-// I've avoided learning about Rust lifetime...
-//  I'll change that!
 struct Arguments<'a> {
     temperature: f64,
     top_p: f64,
     model_dir: &'a Path,
 }
 
-// <path/to/binary>
-//   [--temperature <temperature>]
-//   [--top-p <top-p>]
-//   <path/to/model> [<prompt>]
+// cargo run [options] <path/to/model>
+//
+// options:
+//   --temperature <temperature>
+//   --top-p <top-p>
 
-fn main() {
-    let args: Vec<String> = std::env::args().collect();
+fn get_arguments<'a>(args: &'a [String]) -> Result<Arguments<'a>, Box<dyn Error>> {
     let mut i = 0;
 
     let executable_name = args.get(i).unwrap();
     i += 1;
 
-    let temperature: f64 = if args.get(i) == Some(&String::from("--temperature")) {
-        i += 1;
+    let mut temperature = None;
+    let mut top_p = None;
+    loop {
+        let next = args.get(i);
+        if next == Some(&String::from("--temperature")) {
+            i += 1;
 
-        let temperature = args.get(i).unwrap().parse().unwrap();
-        i += 1;
+            temperature = Some(args.get(i).unwrap().parse().unwrap());
+            i += 1;
+        } else if next == Some(&String::from("--top_p")) {
+            i += 1;
 
-        if temperature < 0.0 {
-            panic!("Please try temperature ≥ 0.");
+            top_p = Some(args.get(i).unwrap().parse().unwrap());
+            i += 1;
+        } else {
+            break;
         }
+    }
 
-        temperature
-    } else {
-        1.0
-    };
+    let temperature = temperature.unwrap_or(1.0);
+    let top_p = top_p.unwrap_or(0.9);
 
-    let top_p: f64 = if args.get(i) == Some(&String::from("--top-p")) {
-        i += 1;
-
-        let top_p = args.get(i).unwrap().parse().unwrap();
-        i += 1;
-
-        if !(0.0..=1.0).contains(&top_p) {
-            panic!("Please try 0 ≤ top-p ≤ 1.");
-        }
-
-        top_p
-    } else {
-        0.9
-    };
-
-    let model_dir = Path::new(args.get(i).unwrap());
+    let frob: &'a str = args.get(i).unwrap();
+    let model_dir = Path::new(frob);
     i += 1;
 
     if i != args.len() {
@@ -91,11 +83,16 @@ fn main() {
     println!("{top_p:?}");
     println!("{model_dir:?}");
 
-    let arguments = Arguments {
+    Ok(Arguments {
         temperature,
         top_p,
         model_dir,
-    };
+    })
+}
+
+fn main() {
+    let args: Vec<String> = std::env::args().collect();
+    let arguments = get_arguments(&args).unwrap();
 
     // -+-+-+-+-
 
