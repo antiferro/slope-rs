@@ -111,9 +111,13 @@ fn main() {
             );
             eprintln!();
             eprintln!("Options:");
-            eprintln!("  --temperature <VALUE>  Sampling temperature (0.0 ≤ VALUE) (default: 1.0)");
             eprintln!(
-                "  --top-p <VALUE>        Sampling top-p (0.0 ≤ VALUE ≤ 1.0) (default: 0.75)"
+                "  --temperature <VALUE>  \
+                Sampling temperature (0.0 ≤ VALUE) (default: 1.0)"
+            );
+            eprintln!(
+                "  --top-p <VALUE>        \
+                Sampling top-p (0.0 ≤ VALUE ≤ 1.0) (default: 0.75)"
             );
             exit(1);
         }

@@ -281,9 +281,8 @@ impl Model {
             let k = k.reshape(&[self.num_i, 1, self.num_h], engine)?; // [num_i, 1, num_h]
             let v = v.reshape(&[self.num_i, 1, self.num_h], engine)?; // [num_i, 1, num_h]
 
-            // num_p is `position + 1`.
-
             // KV-cache
+            // num_p is `position + 1`.
             cache.k = Tensor::concatenate(&[&cache.k, &k], 1, engine)?; // [num_i, num_p, num_h]
             cache.v = Tensor::concatenate(&[&cache.v, &v], 1, engine)?; // [num_i, num_p, num_h]
 
@@ -348,12 +347,12 @@ fn tokenize(tokenizer: &Tokenizer, text: &str) -> Result<Vec<usize>, Box<dyn Err
             let mut chunk = String::new();
             for utf8_byte in text.bytes() {
                 let encoded = match utf8_byte {
-                    0x00..=0x20 => (utf8_byte as u32) + 0x0100, // C0 space       0x0100..=0x0120
-                    0x21..=0x7E => utf8_byte as u32,            //                0x0021..=0x007E
-                    0x7F..=0xA0 => (utf8_byte as u32) + 0x00A2, // delete C1 nbsp 0x0121..=0x0142
-                    0xA1..=0xAC => utf8_byte as u32,            //                0x00A1..=0x00AC
-                    0xAD => 0x0143,                             // shy            0x0143
-                    0xAE..=0xFF => utf8_byte as u32,            //                0x00AE..=0x00FF
+                    0x00..=0x20 => (utf8_byte as u32) + 0x0100, // C0 space        0x0100..=0x0120
+                    0x21..=0x7E => utf8_byte as u32,            //                 0x0021..=0x007E
+                    0x7F..=0xA0 => (utf8_byte as u32) + 0x00A2, // delete C1 nbsp  0x0121..=0x0142
+                    0xA1..=0xAC => utf8_byte as u32,            //                 0x00A1..=0x00AC
+                    0xAD => 0x0143,                             // shy             0x0143
+                    0xAE..=0xFF => utf8_byte as u32,            //                 0x00AE..=0x00FF
                 };
                 chunk.push(char::from_u32(encoded).unwrap());
             }
@@ -393,11 +392,11 @@ fn decode(
     for encoded in token.chars() {
         let encoded = encoded as u32;
         let utf8_byte = match encoded {
-            0x0100..=0x0120 => encoded - 0x0100, // 0x00..=0x20 C0 space
+            0x0100..=0x0120 => encoded - 0x0100, // 0x00..=0x20  C0 space
             0x0021..=0x007E => encoded,          // 0x21..=0x7E
-            0x0121..=0x0142 => encoded - 0x00A2, // 0x7F..=0xA0 delete C1 nbsp
+            0x0121..=0x0142 => encoded - 0x00A2, // 0x7F..=0xA0  delete C1 nbsp
             0x00A1..=0x00AC => encoded,          // 0xA1..=0xAC
-            0x0143 => 0xAD,                      // 0xAD        shy
+            0x0143 => 0xAD,                      // 0xAD         shy
             0x00AE..=0x00FF => encoded,          // 0xAE..=0xFF
             encoded => {
                 return Err(format!("failed to decode {encoded:?}").into());

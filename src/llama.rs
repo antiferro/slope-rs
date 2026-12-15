@@ -310,9 +310,8 @@ impl Model {
             let k = k.reshape(&[self.num_i, 1, self.num_k], engine)?; // [num_i, 1, num_k]
             let v = v.reshape(&[self.num_i, 1, self.num_k], engine)?; // [num_i, 1, num_k]
 
-            let num_p = position + 1;
-
             // KV-cache
+            let num_p = position + 1;
             cache.k = Tensor::concatenate(&[&cache.k, &k], 1, engine)?; // [num_i, num_p, num_k]
             cache.v = Tensor::concatenate(&[&cache.v, &v], 1, engine)?; // [num_i, num_p, num_k]
 
