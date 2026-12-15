@@ -133,8 +133,8 @@ impl Model {
         println!(
             "\x1b[37m\
             Model type: gpt2 • \
-            Sampling temperature: {temperature} • \
-            Sampling top-p: {top_p}\
+            Sampling temperature: {temperature:?} • \
+            Sampling top-p: {top_p:?}\
             \x1b[39m"
         );
 
@@ -384,7 +384,7 @@ fn decode(
     let token = tokenizer
         .token_id_to_token
         .get(&token_id)
-        .ok_or(format!("unknown token id: {token_id}"))?;
+        .ok_or(format!("unknown token id: {token_id:?}"))?;
 
     // gpt2 has a unique encoding.
     // Example: 'Ġ' → ' '
