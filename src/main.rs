@@ -22,11 +22,11 @@ mod sampler;
 mod statistics;
 mod tokenizer;
 
-use std::error::Error;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 use std::process::exit;
+use std::error::Error;
 
 use tokenizer::Tokenizer;
 
@@ -36,17 +36,8 @@ struct Arguments<'a> {
     model_dir: &'a Path,
 }
 
-// cargo run [options] <path/to/model>
-//
-// options:
-//   --temperature <temperature>
-//   --top-p <top-p>
-
 fn get_arguments<'a>(args: &'a [String]) -> Result<Arguments<'a>, Box<dyn Error>> {
-    let mut i = 0;
-
-    let executable_name = args.get(i).unwrap();
-    i += 1;
+    let mut i = 1;
 
     let mut temperature = None;
     let mut top_p = None;
@@ -55,30 +46,43 @@ fn get_arguments<'a>(args: &'a [String]) -> Result<Arguments<'a>, Box<dyn Error>
         if next == Some(&String::from("--temperature")) {
             i += 1;
 
-            temperature = Some(args.get(i).unwrap().parse().unwrap());
+            temperature = Some(args.get(i).ok_or("")?);
             i += 1;
         } else if next == Some(&String::from("--top_p")) {
             i += 1;
 
-            top_p = Some(args.get(i).unwrap().parse().unwrap());
+            top_p = Some(args.get(i).ok_or("")?);
             i += 1;
         } else {
             break;
         }
     }
 
-    let temperature = temperature.unwrap_or(1.0);
-    let top_p = top_p.unwrap_or(0.9);
-
-    let frob: &'a str = args.get(i).unwrap();
-    let model_dir = Path::new(frob);
+    let model_dir: &'a str = args.get(i).ok_or("")?;
     i += 1;
 
     if i != args.len() {
-        println!("wrong length");
+        return Err("".into());
     }
 
-    println!("{executable_name:?}");
+    let temperature = match temperature {
+        None => 1.0,
+        Some(temperature) => temperature.parse()?,
+    };
+    if temperature < 0.0 {
+        return Err("".into());
+    }
+
+    let top_p = match top_p {
+        None => 1.0,
+        Some(top_p) => top_p.parse()?,
+    };
+    if !(0.0..=1.0).contains(&top_p) {
+        return Err("".into());
+    }
+
+    let model_dir = Path::new(model_dir);
+
     println!("{temperature:?}");
     println!("{top_p:?}");
     println!("{model_dir:?}");
@@ -97,17 +101,17 @@ fn main() {
         Err(_) => {
             eprintln!("LLM inference engine built on tenferro");
             eprintln!();
-            eprintln!("Usage: <path/to/binary> [OPTIONS] MODEL");
+            eprintln!("Usage: cargo run --release -- [OPTIONS] MODEL");
             eprintln!();
-            eprintln!("  MODEL is the path to the model directory.");
+            eprintln!("MODEL is the path to the model directory.");
             eprintln!(
-                "  This inference engine reads the following files in the directory: \
+                "This inference engine reads the following files from the directory: \
                 model.safetensors, config.json, and tokenizer.json."
             );
             eprintln!();
             eprintln!("Options:");
-            eprintln!("  --temperature <VALUE>  Sampling temperature (default: 1.0)");
-            eprintln!("  --top-p <VALUE>        Sampling top-p (default: 0.9)");
+            eprintln!("  --temperature <VALUE>  Sampling temperature (0.0 ≤ VALUE) (default: 1.0)");
+            eprintln!("  --top-p <VALUE>        Sampling top-p (0.0 ≤ VALUE ≤ 1.0) (default: 1.0)");
             exit(1);
         }
     };
