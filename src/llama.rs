@@ -125,6 +125,13 @@ impl Model {
             Control-C to quit.\
             \x1b[39m"
         );
+        println!(
+            "\x1b[37m\
+            Model type: llama • \
+            Sampling temperature: {temperature} • \
+            Sampling top-p: {top_p}\
+            \x1b[39m"
+        );
 
         let mut token_id = usize::MAX;
         let mut engine = CpuEngine::serial();

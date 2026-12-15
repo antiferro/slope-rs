@@ -46,11 +46,17 @@ impl<'a> Arguments<'a> {
             if args.get(i) == Some(&String::from("--temperature")) {
                 i += 1;
 
+                if temperature.is_some() {
+                    return Err("".into());
+                }
                 temperature = Some(args.get(i).ok_or("")?);
                 i += 1;
             } else if args.get(i) == Some(&String::from("--top-p")) {
                 i += 1;
 
+                if temperature.is_some() {
+                    return Err("".into());
+                }
                 top_p = Some(args.get(i).ok_or("")?);
                 i += 1;
             } else {
@@ -74,23 +80,17 @@ impl<'a> Arguments<'a> {
         }
 
         let top_p = match top_p {
-            None => 1.0,
+            None => 0.75,
             Some(top_p) => top_p.parse()?,
         };
         if !(0.0..=1.0).contains(&top_p) {
             return Err("".into());
         }
 
-        let model_dir = Path::new(model_dir);
-
-        println!("{temperature:?}");
-        println!("{top_p:?}");
-        println!("{model_dir:?}");
-
         Ok(Self {
             temperature,
             top_p,
-            model_dir,
+            model_dir: Path::new(model_dir),
         })
     }
 }
@@ -112,7 +112,7 @@ fn main() {
             eprintln!();
             eprintln!("Options:");
             eprintln!("  --temperature <VALUE>  Sampling temperature (0.0 ≤ VALUE) (default: 1.0)");
-            eprintln!("  --top-p <VALUE>        Sampling top-p (0.0 ≤ VALUE ≤ 1.0) (default: 1.0)");
+            eprintln!("  --top-p <VALUE>        Sampling top-p (0.0 ≤ VALUE ≤ 1.0) (default: 0.75)");
             exit(1);
         }
     };
