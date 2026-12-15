@@ -119,14 +119,14 @@ impl Model {
         top_p: f64,
     ) -> Result<(), Box<dyn Error>> {
         println!(
-            "\x1b[37m\
+            "\x1b[90m\
             The provided model is for chat conversation. \
             Please type text after \x1b[3mprompt>\x1b[23m and hit the enter key. \
             Control-C to quit.\
             \x1b[39m"
         );
         println!(
-            "\x1b[37m\
+            "\x1b[90m\
             Model type: llama • \
             Sampling temperature: {temperature:?} • \
             Sampling top-p: {top_p:?}\
@@ -149,11 +149,11 @@ impl Model {
         let mut is_first = true;
         let mut position = 0usize;
         loop {
-            print!("\x1b[37mprompt>\x1b[39m ");
+            print!("\x1b[90mprompt>\x1b[39m ");
             stdout().flush()?;
             let mut prompt_buffer = String::new();
             if stdin().read_line(&mut prompt_buffer).is_err() {
-                println!("\x1b[37mFailed to read your input. Please type again.\x1b[39m");
+                println!("\x1b[90mFailed to read your input. Please type again.\x1b[39m");
                 continue;
             };
             let prompt = prompt_buffer.trim_end_matches(['\r', '\n']);

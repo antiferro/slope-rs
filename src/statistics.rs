@@ -38,7 +38,7 @@ impl Statistics {
         let tokens_per_second = (self.num_processed_tokens as f64) / taken_time;
 
         println!(
-            "\x1b[37m\
+            "\x1b[90m\
             {taken_time:.3} s • \
             {} processed by the transformer ({tokens_per_second:.3} tok/s) • \
             {} prompted • \

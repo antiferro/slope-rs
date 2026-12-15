@@ -124,14 +124,14 @@ impl Model {
         top_p: f64,
     ) -> Result<(), Box<dyn Error>> {
         println!(
-            "\x1b[37m\
+            "\x1b[90m\
             The provided model is for text completion. \
             Please type text after \x1b[3mprompt>\x1b[23m and hit the enter key. \
             Control-C to quit.\
             \x1b[39m"
         );
         println!(
-            "\x1b[37m\
+            "\x1b[90m\
             Model type: gpt2 • \
             Sampling temperature: {temperature:?} • \
             Sampling top-p: {top_p:?}\
@@ -153,17 +153,17 @@ impl Model {
 
         let mut prompt_buffer = String::new();
         let prompt = loop {
-            print!("\x1b[37mprompt>\x1b[39m ");
+            print!("\x1b[90mprompt>\x1b[39m ");
             stdout().flush()?;
             prompt_buffer.clear();
             if stdin().read_line(&mut prompt_buffer).is_err() {
-                println!("\x1b[37mFailed to read your input. Please type again.\x1b[39m");
+                println!("\x1b[90mFailed to read your input. Please type again.\x1b[39m");
                 continue;
             };
             let prompt = prompt_buffer.trim_end_matches(['\r', '\n']);
 
             if prompt.is_empty() {
-                println!("\x1b[37mPlease type something.\x1b[39m");
+                println!("\x1b[90mPlease type something.\x1b[39m");
             } else {
                 break prompt;
             }
@@ -172,7 +172,7 @@ impl Model {
 
         let mut statistics = Statistics::new();
         let mut eos_token_generated = false;
-        print!("\x1b[37moutput>\x1b[39m ");
+        print!("\x1b[90moutput>\x1b[39m ");
         stdout().flush()?;
         for position in 0..self.n_ctx {
             if position < prompt_token_ids.len() {
@@ -203,7 +203,7 @@ impl Model {
         }
         println!();
         if !eos_token_generated {
-            println!("\x1b[37mContext length reached. Stop generating.\x1b[39m");
+            println!("\x1b[90mContext length reached. Stop generating.\x1b[39m");
         }
         statistics.print();
 
