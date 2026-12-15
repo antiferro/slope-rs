@@ -36,67 +36,68 @@ struct Arguments<'a> {
     model_dir: &'a Path,
 }
 
-fn get_arguments<'a>(args: &'a [String]) -> Result<Arguments<'a>, Box<dyn Error>> {
-    let mut i = 1;
+impl<'a> Arguments<'a> {
+    fn new(args: &'a [String]) -> Result<Self, Box<dyn Error>> {
+        let mut i = 1;
 
-    let mut temperature = None;
-    let mut top_p = None;
-    loop {
-        let next = args.get(i);
-        if next == Some(&String::from("--temperature")) {
-            i += 1;
+        let mut temperature = None;
+        let mut top_p = None;
+        loop {
+            if args.get(i) == Some(&String::from("--temperature")) {
+                i += 1;
 
-            temperature = Some(args.get(i).ok_or("")?);
-            i += 1;
-        } else if next == Some(&String::from("--top_p")) {
-            i += 1;
+                temperature = Some(args.get(i).ok_or("")?);
+                i += 1;
+            } else if args.get(i) == Some(&String::from("--top-p")) {
+                i += 1;
 
-            top_p = Some(args.get(i).ok_or("")?);
-            i += 1;
-        } else {
-            break;
+                top_p = Some(args.get(i).ok_or("")?);
+                i += 1;
+            } else {
+                break;
+            }
         }
+
+        let model_dir: &'a str = args.get(i).ok_or("")?;
+        i += 1;
+
+        if i != args.len() {
+            return Err("".into());
+        }
+
+        let temperature = match temperature {
+            None => 1.0,
+            Some(temperature) => temperature.parse()?,
+        };
+        if temperature < 0.0 {
+            return Err("".into());
+        }
+
+        let top_p = match top_p {
+            None => 1.0,
+            Some(top_p) => top_p.parse()?,
+        };
+        if !(0.0..=1.0).contains(&top_p) {
+            return Err("".into());
+        }
+
+        let model_dir = Path::new(model_dir);
+
+        println!("{temperature:?}");
+        println!("{top_p:?}");
+        println!("{model_dir:?}");
+
+        Ok(Self {
+            temperature,
+            top_p,
+            model_dir,
+        })
     }
-
-    let model_dir: &'a str = args.get(i).ok_or("")?;
-    i += 1;
-
-    if i != args.len() {
-        return Err("".into());
-    }
-
-    let temperature = match temperature {
-        None => 1.0,
-        Some(temperature) => temperature.parse()?,
-    };
-    if temperature < 0.0 {
-        return Err("".into());
-    }
-
-    let top_p = match top_p {
-        None => 1.0,
-        Some(top_p) => top_p.parse()?,
-    };
-    if !(0.0..=1.0).contains(&top_p) {
-        return Err("".into());
-    }
-
-    let model_dir = Path::new(model_dir);
-
-    println!("{temperature:?}");
-    println!("{top_p:?}");
-    println!("{model_dir:?}");
-
-    Ok(Arguments {
-        temperature,
-        top_p,
-        model_dir,
-    })
 }
 
 fn main() {
-    let args: Vec<String> = std::env::args().collect();
-    let arguments = match get_arguments(&args) {
+    let args: Vec<_> = std::env::args().collect();
+    let arguments = match Arguments::new(&args) {
         Ok(arguments) => arguments,
         Err(_) => {
             eprintln!("LLM inference engine built on tenferro");
