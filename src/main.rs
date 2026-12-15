@@ -92,9 +92,25 @@ fn get_arguments<'a>(args: &'a [String]) -> Result<Arguments<'a>, Box<dyn Error>
 
 fn main() {
     let args: Vec<String> = std::env::args().collect();
-    let arguments = get_arguments(&args).unwrap();
-
-    // -+-+-+-+-
+    let arguments = match get_arguments(&args) {
+        Ok(arguments) => arguments,
+        Err(_) => {
+            eprintln!("LLM inference engine built on tenferro");
+            eprintln!();
+            eprintln!("Usage: <path/to/binary> [OPTIONS] MODEL");
+            eprintln!();
+            eprintln!("  MODEL is the path to the model directory.");
+            eprintln!(
+                "  This inference engine reads the following files in the directory: \
+                model.safetensors, config.json, and tokenizer.json."
+            );
+            eprintln!();
+            eprintln!("Options:");
+            eprintln!("  --temperature <VALUE>  Sampling temperature (default: 1.0)");
+            eprintln!("  --top-p <VALUE>        Sampling top-p (default: 0.9)");
+            exit(1);
+        }
+    };
 
     let tensors = {
         let path = arguments.model_dir.join("model.safetensors");
