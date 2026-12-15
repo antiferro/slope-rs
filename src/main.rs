@@ -22,11 +22,11 @@ mod sampler;
 mod statistics;
 mod tokenizer;
 
+use std::error::Error;
 use std::fs::File;
 use std::io::BufReader;
 use std::path::Path;
 use std::process::exit;
-use std::error::Error;
 
 use tokenizer::Tokenizer;
 
@@ -112,7 +112,9 @@ fn main() {
             eprintln!();
             eprintln!("Options:");
             eprintln!("  --temperature <VALUE>  Sampling temperature (0.0 ≤ VALUE) (default: 1.0)");
-            eprintln!("  --top-p <VALUE>        Sampling top-p (0.0 ≤ VALUE ≤ 1.0) (default: 0.75)");
+            eprintln!(
+                "  --top-p <VALUE>        Sampling top-p (0.0 ≤ VALUE ≤ 1.0) (default: 0.75)"
+            );
             exit(1);
         }
     };

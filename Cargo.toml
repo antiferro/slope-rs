@@ -8,7 +8,7 @@ antiferro-pretty = { git = "https://github.com/krswm/antiferro-pretty.git" }
 rand = "0.10"
 safetenferro = { git = "https://github.com/krswm/safetenferro.git" }
 serde_json = "1.0"
-tenferro-cpu = "0.13"
-tenferro-einsum = "0.13"
-tenferro-runtime = "0.13"
-tenferro-tensor = "0.13"
+tenferro-cpu = "0.14"
+tenferro-einsum = "0.14"
+tenferro-runtime = "0.14"
+tenferro-tensor = "0.14"
