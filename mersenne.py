@@ -14,16 +14,19 @@
 # Reference implementation (C, BSD):
 # https://www.math.sci.hiroshima-u.ac.jp/m-mat/MT/MT2002/emt19937ar.html
 
+from argparse import ArgumentParser
+
 N = 624
 M = 397
 MATRIX_A = 0x9908b0df
 
+
 class Rng:
     def __init__(self, seed: int) -> None:
-        self.mt = [0xffffffff]
+        self.mt = [seed & 0xffff_ffff]
         for mti in range(1, N):
-            mt = (1812433253 * self.mt[mti - 1] ^ (self.mt[mti - 1] >> 30)) + mti;
-            mt &= 0xffffffff
+            mt = 1812433253 * (self.mt[mti - 1] ^ (self.mt[mti - 1] >> 30)) + mti;
+            mt &= 0xffff_ffff
             self.mt.append(mt)
 
         self.mti = N
@@ -34,14 +37,14 @@ class Rng:
             # Noted! "5489"
 
             for kk in range(0, N - M):
-                y = self.mt[kk] & 0x80000000 | self.mt[kk + 1] & 0x7fffffff
+                y = (self.mt[kk] & 0x8000_0000) | (self.mt[kk + 1] & 0x7fff_ffff)
                 self.mt[kk] = self.mt[kk + M] ^ (y >> 1) ^ [0, MATRIX_A][y & 0x1]
 
             for kk in range(N - M, N - 1):
-                y = self.mt[kk] & 0x80000000 | self.mt[kk + 1] & 0x7fffffff
+                y = (self.mt[kk] & 0x8000_0000) | (self.mt[kk + 1] & 0x7fff_ffff)
                 self.mt[kk] = self.mt[kk + (M - N)] ^ (y >> 1) ^ [0, MATRIX_A][y & 0x1]
 
-            y = self.mt[N - 1] & 0x80000000 | self.mt[0] & 0x7fffffff
+            y = (self.mt[N - 1] & 0x8000_0000) | (self.mt[0] & 0x7fff_ffff)
             self.mt[N - 1] = self.mt[M - 1] ^ (y >> 1) ^ [0, MATRIX_A][y & 0x1]
 
             self.mti = 0
@@ -58,8 +61,13 @@ class Rng:
 
 
 def main():
-    rng = Rng(5489)
-    print(hex(rng.gen()))
+    parser = ArgumentParser()
+    parser.add_argument("seed", type=int)
+    args = parser.parse_args()
+
+    rng = Rng(args.seed)
+    print(rng.mt)
+    print([hex(rng.gen()) for _ in range(10)])
 
 
 main()
