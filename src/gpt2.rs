@@ -21,7 +21,7 @@ use std::iter::zip;
 
 use tenferro_cpu::CpuEngine;
 use tenferro_einsum::EinsumOps;
-use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
+use tenferro_runtime::{CoreOps, Engine, SliceConfig, Tensor};
 
 use crate::decoder::IncrementalUtf8Decoder;
 use crate::loader::{get_f64, get_tensor, get_usize};
@@ -208,7 +208,7 @@ impl Model {
         caches: &mut [Cache],
         token_id: usize,
         position: usize,
-        engine: &mut CpuEngine,
+        engine: &mut dyn Engine,
     ) -> Result<Tensor, tenferro_tensor::Error> {
         let token_embedding = self.wte_weight.slice(
             SliceConfig {
@@ -399,7 +399,7 @@ fn decode(
         new_utf8_bytes.push(utf8_byte as u8);
     }
 
-    let decoded = decoder.decode(new_utf8_bytes);
+    let decoded = decoder.decode(&new_utf8_bytes);
     let decoded = decoded.replace(|a: char| a != '\n' && a.is_control(), "");
     Ok(decoded)
 }

@@ -25,7 +25,7 @@ impl IncrementalUtf8Decoder {
         }
     }
 
-    pub fn decode(&mut self, new_utf8_bytes: Vec<u8>) -> String {
+    pub fn decode(&mut self, new_utf8_bytes: &[u8]) -> String {
         let mut utf8_bytes = self.unfinished_utf8_bytes.clone();
         utf8_bytes.extend(new_utf8_bytes);
 

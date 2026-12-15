@@ -21,7 +21,7 @@ use std::iter::zip;
 
 use tenferro_cpu::CpuEngine;
 use tenferro_einsum::EinsumOps;
-use tenferro_runtime::{CoreOps, SliceConfig, Tensor};
+use tenferro_runtime::{CoreOps, Engine, SliceConfig, Tensor};
 
 use crate::decoder::IncrementalUtf8Decoder;
 use crate::loader::{get_f64, get_tensor, get_usize};
@@ -207,7 +207,7 @@ impl Model {
         caches: &mut [Cache],
         token_id: usize,
         position: usize,
-        engine: &mut CpuEngine,
+        engine: &mut dyn Engine,
     ) -> Result<Tensor, tenferro_tensor::Error> {
         let x = Tensor::from_vec_col_major(
             vec![self.num_i / 2],
@@ -447,7 +447,7 @@ fn decode(
     {
         // `token` is a hex token like "<0x0A>".
         let utf8_byte = u8::from_str_radix(&token[3..5], 16).unwrap();
-        decoder.decode(vec![utf8_byte])
+        decoder.decode(&[utf8_byte])
     } else {
         format!("{}{}", decoder.flush(), token.replace("\u{2581}", " "))
     };
