@@ -34,21 +34,21 @@ struct Cache {
     v: Tensor,
 }
 
-struct Layer {
-    input_layernorm: Tensor,
-    q_proj: Tensor,
-    k_proj: Tensor,
-    v_proj: Tensor,
-    o_proj: Tensor,
-    post_attention_layernorm: Tensor,
-    gate_proj: Tensor,
-    up_proj: Tensor,
-    down_proj: Tensor,
+struct Layer<'a> {
+    input_layernorm: &'a Tensor,
+    q_proj: &'a Tensor,
+    k_proj: &'a Tensor,
+    v_proj: &'a Tensor,
+    o_proj: &'a Tensor,
+    post_attention_layernorm: &'a Tensor,
+    gate_proj: &'a Tensor,
+    up_proj: &'a Tensor,
+    down_proj: &'a Tensor,
 }
 
-impl Layer {
+impl<'a> Layer<'a> {
     #[rustfmt::skip]
-    fn new(tensors: &HashMap<String, Tensor>, i: usize) -> Result<Self, Box<dyn Error>> {
+    fn new(tensors: &'a HashMap<String, Tensor>, i: usize) -> Result<Self, Box<dyn Error>> {
         Ok(Self {
             input_layernorm:          get_tensor(tensors, &format!("model.layers.{i}.input_layernorm.weight"         ))?,
             q_proj:                   get_tensor(tensors, &format!("model.layers.{i}.self_attn.q_proj.weight"        ))?,
@@ -63,11 +63,11 @@ impl Layer {
     }
 }
 
-pub struct Model {
-    embed_tokens: Tensor,
-    layers: Vec<Layer>,
-    norm: Tensor,
-    lm_head: Tensor,
+pub struct Model<'a> {
+    embed_tokens: &'a Tensor,
+    layers: Vec<Layer<'a>>,
+    norm: &'a Tensor,
+    lm_head: &'a Tensor,
 
     num_e: usize,
     num_h: usize,
@@ -79,15 +79,15 @@ pub struct Model {
     rope_theta: f64,
 }
 
-impl Model {
+impl<'a> Model<'a> {
     pub fn new(
-        tensors: HashMap<String, Tensor>,
+        tensors: &'a HashMap<String, Tensor>,
         config: serde_json::Value,
     ) -> Result<Self, Box<dyn Error>> {
         let mut layers = Vec::new();
         let num_hidden_layers = get_usize(&config, "/num_hidden_layers")?;
         for i in 0..num_hidden_layers {
-            layers.push(Layer::new(&tensors, i)?);
+            layers.push(Layer::new(tensors, i)?);
         }
 
         let num_e = get_usize(&config, "/hidden_size")?;
@@ -96,10 +96,10 @@ impl Model {
         let num_i = num_e / num_h;
 
         Ok(Self {
-            embed_tokens: get_tensor(&tensors, "model.embed_tokens.weight")?,
+            embed_tokens: get_tensor(tensors, "model.embed_tokens.weight")?,
             layers,
-            norm: get_tensor(&tensors, "model.norm.weight")?,
-            lm_head: get_tensor(&tensors, "lm_head.weight")?,
+            norm: get_tensor(tensors, "model.norm.weight")?,
+            lm_head: get_tensor(tensors, "lm_head.weight")?,
 
             num_e,
             num_h,
@@ -247,16 +247,16 @@ impl Model {
         for (layer, cache) in zip(&self.layers, caches) {
             let y = x.rms_norm(
                 0,
-                Some(&layer.input_layernorm),
+                Some(layer.input_layernorm),
                 None,
                 self.rms_norm_eps,
                 engine,
             )?; // [num_e]
 
             // num_j is num_i*num_k.
-            let q = [&y, &layer.q_proj].einsum("e,eE->E", engine)?; // [num_e]
-            let k = [&y, &layer.k_proj].einsum("e,ej->j", engine)?; // [num_j]
-            let v = [&y, &layer.v_proj].einsum("e,ej->j", engine)?; // [num_j]
+            let q = [&y, layer.q_proj].einsum("e,eE->E", engine)?; // [num_e]
+            let k = [&y, layer.k_proj].einsum("e,ej->j", engine)?; // [num_j]
+            let v = [&y, layer.v_proj].einsum("e,ej->j", engine)?; // [num_j]
 
             let q = q.reshape(&[self.num_i, self.num_h], engine)?; // [num_i, num_h]
             let k = k.reshape(&[self.num_i, self.num_k], engine)?; // [num_i, num_k]
@@ -335,29 +335,29 @@ impl Model {
             let y = y.softmax(0, engine)?; // [num_p, num_h]
             let y = [&y, &v].einsum("ph,iph->ih", engine)?; // [num_i, num_h]
             let y = y.reshape(&[self.num_e], engine)?; // [num_e]
-            let y = [&y, &layer.o_proj].einsum("e,eE->E", engine)?; // [num_e]
+            let y = [&y, layer.o_proj].einsum("e,eE->E", engine)?; // [num_e]
             x = x.add(&y, engine)?; // [num_e]
 
             let y = x.rms_norm(
                 0,
-                Some(&layer.post_attention_layernorm),
+                Some(layer.post_attention_layernorm),
                 None,
                 self.rms_norm_eps,
                 engine,
             )?; // [num_e]
 
             // Feed forward
-            let z = [&y, &layer.gate_proj].einsum("e,ef->f", engine)?; // [num_f]
+            let z = [&y, layer.gate_proj].einsum("e,ef->f", engine)?; // [num_f]
             let z = z.silu(engine)?; // [num_f]
-            let y = [&y, &layer.up_proj].einsum("e,ef->f", engine)?; // [num_f]
+            let y = [&y, layer.up_proj].einsum("e,ef->f", engine)?; // [num_f]
             let y = y.mul(&z, engine)?; // [num_f]
-            let y = [&y, &layer.down_proj].einsum("f,fe->e", engine)?; // [num_e]
+            let y = [&y, layer.down_proj].einsum("f,fe->e", engine)?; // [num_e]
             x = x.add(&y, engine)?; // [num_e]
         }
 
-        let x = x.rms_norm(0, Some(&self.norm), None, self.rms_norm_eps, engine)?; // [num_e]
+        let x = x.rms_norm(0, Some(self.norm), None, self.rms_norm_eps, engine)?; // [num_e]
 
-        let x = [&x, &self.lm_head].einsum("e,ev->v", engine)?; // [num_v]
+        let x = [&x, self.lm_head].einsum("e,ev->v", engine)?; // [num_v]
         Ok(x)
     }
 }

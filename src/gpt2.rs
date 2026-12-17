@@ -34,24 +34,24 @@ struct Cache {
     v: Tensor,
 }
 
-struct Layer {
-    ln_1_weight: Tensor,
-    ln_1_bias: Tensor,
-    attn_c_attn_weight: Tensor,
-    attn_c_attn_bias: Tensor,
-    attn_c_proj_weight: Tensor,
-    attn_c_proj_bias: Tensor,
-    ln_2_weight: Tensor,
-    ln_2_bias: Tensor,
-    mlp_c_fc_weight: Tensor,
-    mlp_c_fc_bias: Tensor,
-    mlp_c_proj_weight: Tensor,
-    mlp_c_proj_bias: Tensor,
+struct Layer<'a> {
+    ln_1_weight: &'a Tensor,
+    ln_1_bias: &'a Tensor,
+    attn_c_attn_weight: &'a Tensor,
+    attn_c_attn_bias: &'a Tensor,
+    attn_c_proj_weight: &'a Tensor,
+    attn_c_proj_bias: &'a Tensor,
+    ln_2_weight: &'a Tensor,
+    ln_2_bias: &'a Tensor,
+    mlp_c_fc_weight: &'a Tensor,
+    mlp_c_fc_bias: &'a Tensor,
+    mlp_c_proj_weight: &'a Tensor,
+    mlp_c_proj_bias: &'a Tensor,
 }
 
-impl Layer {
+impl<'a> Layer<'a> {
     #[rustfmt::skip]
-    fn new(tensors: &HashMap<String, Tensor>, i: usize) -> Result<Self, Box<dyn Error>> {
+    fn new(tensors: &'a HashMap<String, Tensor>, i: usize) -> Result<Self, Box<dyn Error>> {
         Ok(Self {
             ln_1_weight:        get_tensor(tensors, &format!("h.{i}.ln_1.weight"       ))?,
             ln_1_bias:          get_tensor(tensors, &format!("h.{i}.ln_1.bias"         ))?,
@@ -69,12 +69,12 @@ impl Layer {
     }
 }
 
-pub struct Model {
-    wte_weight: Tensor,
-    wpe_weight: Tensor,
-    layers: Vec<Layer>,
-    ln_f_weight: Tensor,
-    ln_f_bias: Tensor,
+pub struct Model<'a> {
+    wte_weight: &'a Tensor,
+    wpe_weight: &'a Tensor,
+    layers: Vec<Layer<'a>>,
+    ln_f_weight: &'a Tensor,
+    ln_f_bias: &'a Tensor,
 
     num_e: usize,
     num_h: usize,
@@ -85,15 +85,15 @@ pub struct Model {
     n_ctx: usize,
 }
 
-impl Model {
+impl<'a> Model<'a> {
     pub fn new(
-        tensors: HashMap<String, Tensor>,
+        tensors: &'a HashMap<String, Tensor>,
         config: serde_json::Value,
     ) -> Result<Self, Box<dyn Error>> {
         let mut layers = Vec::new();
         let n_layer = get_usize(&config, "/n_layer")?;
         for i in 0..n_layer {
-            layers.push(Layer::new(&tensors, i)?);
+            layers.push(Layer::new(tensors, i)?);
         }
 
         let num_e = get_usize(&config, "/n_embd")?;
@@ -101,11 +101,11 @@ impl Model {
         let num_i = num_e / num_h;
 
         Ok(Self {
-            wte_weight: get_tensor(&tensors, "wte.weight")?,
-            wpe_weight: get_tensor(&tensors, "wpe.weight")?,
+            wte_weight: get_tensor(tensors, "wte.weight")?,
+            wpe_weight: get_tensor(tensors, "wpe.weight")?,
             layers,
-            ln_f_weight: get_tensor(&tensors, "ln_f.weight")?,
-            ln_f_bias: get_tensor(&tensors, "ln_f.bias")?,
+            ln_f_weight: get_tensor(tensors, "ln_f.weight")?,
+            ln_f_bias: get_tensor(tensors, "ln_f.bias")?,
 
             num_e,
             num_h,
@@ -242,14 +242,14 @@ impl Model {
         for (layer, cache) in zip(&self.layers, caches) {
             let y = x.layer_norm(
                 0,
-                Some(&layer.ln_1_weight),
-                Some(&layer.ln_1_bias),
+                Some(layer.ln_1_weight),
+                Some(layer.ln_1_bias),
                 self.layer_norm_epsilon,
                 engine,
             )?; // [num_e]
 
             // num_q is num_e*3.
-            let y = [&y, &layer.attn_c_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
+            let y = [&y, layer.attn_c_attn_weight].einsum("e,qe->q", engine)?; // [num_q]
             let y = y.add(&layer.attn_c_attn_bias, engine)?; // [num_q]
 
             let q = y.slice(
@@ -292,36 +292,36 @@ impl Model {
             let y = y.softmax(0, engine)?; // [num_p, num_h]
             let y = [&y, &cache.v].einsum("ph,iph->ih", engine)?; // [num_i, num_h]
             let y = y.reshape(&[self.num_e], engine)?; // [num_e]
-            let y = [&y, &layer.attn_c_proj_weight].einsum("e,Ee->E", engine)?; // [num_e]
-            let y = y.add(&layer.attn_c_proj_bias, engine)?; // [num_e]
+            let y = [&y, layer.attn_c_proj_weight].einsum("e,Ee->E", engine)?; // [num_e]
+            let y = y.add(layer.attn_c_proj_bias, engine)?; // [num_e]
             x = x.add(&y, engine)?; // [num_e]
 
             let y = x.layer_norm(
                 0,
-                Some(&layer.ln_2_weight),
-                Some(&layer.ln_2_bias),
+                Some(layer.ln_2_weight),
+                Some(layer.ln_2_bias),
                 self.layer_norm_epsilon,
                 engine,
             )?; // [num_e]
 
             // Feed forward
-            let y = [&y, &layer.mlp_c_fc_weight].einsum("e,fe->f", engine)?; // [num_f]
-            let y = y.add(&layer.mlp_c_fc_bias, engine)?; // [num_f]
+            let y = [&y, layer.mlp_c_fc_weight].einsum("e,fe->f", engine)?; // [num_f]
+            let y = y.add(layer.mlp_c_fc_bias, engine)?; // [num_f]
             let y = y.gelu_tanh(engine)?; // [num_f]
-            let y = [&y, &layer.mlp_c_proj_weight].einsum("f,ef->e", engine)?; // [num_e]
-            let y = y.add(&layer.mlp_c_proj_bias, engine)?; // [num_e]
+            let y = [&y, layer.mlp_c_proj_weight].einsum("f,ef->e", engine)?; // [num_e]
+            let y = y.add(layer.mlp_c_proj_bias, engine)?; // [num_e]
             x = x.add(&y, engine)?; // [num_e]
         }
 
         let x = x.layer_norm(
             0,
-            Some(&self.ln_f_weight),
-            Some(&self.ln_f_bias),
+            Some(self.ln_f_weight),
+            Some(self.ln_f_bias),
             self.layer_norm_epsilon,
             engine,
         )?; // [num_e]
 
-        let x = [&x, &self.wte_weight].einsum("e,ev->v", engine)?; // [num_v]
+        let x = [&x, self.wte_weight].einsum("e,ev->v", engine)?; // [num_v]
         Ok(x)
     }
 }

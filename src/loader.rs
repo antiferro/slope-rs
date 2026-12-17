@@ -19,11 +19,13 @@ use std::error::Error;
 
 use tenferro_runtime::Tensor;
 
-pub fn get_tensor(tensors: &HashMap<String, Tensor>, key: &str) -> Result<Tensor, Box<dyn Error>> {
+pub fn get_tensor<'a>(
+    tensors: &'a HashMap<String, Tensor>,
+    key: &str,
+) -> Result<&'a Tensor, Box<dyn Error>> {
     Ok(tensors
         .get(key)
-        .ok_or(format!("{key} is missing from model.safetensors"))?
-        .duplicate()?)
+        .ok_or(format!("{key} is missing from model.safetensors"))?)
 }
 
 pub fn get_f64(config: &serde_json::Value, pointer: &str) -> Result<f64, Box<dyn Error>> {
