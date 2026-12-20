@@ -7,6 +7,8 @@ It is built on [tenferro](https://github.com/tensor4all/tenferro-rs), a Rust-nat
 > [!NOTE]
 > This project is just for educational purpose. **Please use at your own risk.**
 
+![Demo of the inference engine with `TinyLlama/TinyLlama-1.1B-Chat-v1.0`](https://raw.githubusercontent.com/krswm/asset/main/slope-rs/demo.gif)
+
 ## Quickstart
 
 ### Step 1: Clone this repository
