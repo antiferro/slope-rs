@@ -4,7 +4,6 @@ edition = "2024"
 license = "AGPL-3.0-or-later"
 
 [dependencies]
-antiferro-pretty = { git = "https://github.com/krswm/antiferro-pretty.git" }
 rand = "0.10"
 safetenferro = { git = "https://github.com/krswm/safetenferro.git" }
 serde_json = "1.0"
