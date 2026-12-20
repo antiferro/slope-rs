@@ -175,7 +175,7 @@ fn main() {
     };
     match model_type.as_str() {
         Some("gpt2") => {
-            let model = match gpt2::Model::new(&tensors, config) {
+            let model = match gpt2::Model::new(&tensors, &config) {
                 Ok(model) => model,
                 Err(err) => {
                     eprintln!("Sorry, an error occured while loading the model.");
@@ -183,14 +183,14 @@ fn main() {
                     exit(1);
                 }
             };
-            if let Err(err) = model.run(tokenizer, arguments.temperature, arguments.top_p) {
+            if let Err(err) = model.run(&tokenizer, arguments.temperature, arguments.top_p) {
                 eprintln!("Sorry, an error occured while running inference.");
                 eprintln!("{err:?}");
                 exit(1);
             };
         }
         Some("llama") => {
-            let model = match llama::Model::new(&tensors, config) {
+            let model = match llama::Model::new(&tensors, &config) {
                 Ok(model) => model,
                 Err(err) => {
                     eprintln!("Sorry, an error occured while loading the model.");
@@ -198,7 +198,7 @@ fn main() {
                     exit(1);
                 }
             };
-            if let Err(err) = model.run(tokenizer, arguments.temperature, arguments.top_p) {
+            if let Err(err) = model.run(&tokenizer, arguments.temperature, arguments.top_p) {
                 eprintln!("Sorry, an error occured while running inference.");
                 eprintln!("{err:?}");
                 exit(1);

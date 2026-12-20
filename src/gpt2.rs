@@ -88,16 +88,16 @@ pub struct Model<'a> {
 impl<'a> Model<'a> {
     pub fn new(
         tensors: &'a HashMap<String, Tensor>,
-        config: serde_json::Value,
+        config: &serde_json::Value,
     ) -> Result<Self, Box<dyn Error>> {
         let mut layers = Vec::new();
-        let n_layer = get_usize(&config, "/n_layer")?;
+        let n_layer = get_usize(config, "/n_layer")?;
         for i in 0..n_layer {
             layers.push(Layer::new(tensors, i)?);
         }
 
-        let num_e = get_usize(&config, "/n_embd")?;
-        let num_h = get_usize(&config, "/n_head")?;
+        let num_e = get_usize(config, "/n_embd")?;
+        let num_h = get_usize(config, "/n_head")?;
         let num_i = num_e / num_h;
 
         Ok(Self {
@@ -111,15 +111,15 @@ impl<'a> Model<'a> {
             num_h,
             num_i,
 
-            eos_token_id: get_usize(&config, "/eos_token_id")?,
-            layer_norm_epsilon: get_f64(&config, "/layer_norm_epsilon")?,
-            n_ctx: get_usize(&config, "/n_ctx")?,
+            eos_token_id: get_usize(config, "/eos_token_id")?,
+            layer_norm_epsilon: get_f64(config, "/layer_norm_epsilon")?,
+            n_ctx: get_usize(config, "/n_ctx")?,
         })
     }
 
     pub fn run(
         &self,
-        tokenizer: Tokenizer,
+        tokenizer: &Tokenizer,
         temperature: f64,
         top_p: f64,
     ) -> Result<(), Box<dyn Error>> {
@@ -168,7 +168,7 @@ impl<'a> Model<'a> {
                 break prompt;
             }
         };
-        let prompt_token_ids = tokenize(&tokenizer, prompt)?;
+        let prompt_token_ids = tokenize(tokenizer, prompt)?;
 
         let mut statistics = Statistics::new();
         let mut eos_token_generated = false;
@@ -179,7 +179,7 @@ impl<'a> Model<'a> {
                 token_id = prompt_token_ids[position];
                 statistics.num_prompted_tokens += 1;
 
-                let decoded = decode(&mut decoder, &tokenizer, token_id)?;
+                let decoded = decode(&mut decoder, tokenizer, token_id)?;
                 print!("\x1b[90m{decoded}\x1b[39m");
                 stdout().flush()?;
             }
@@ -195,7 +195,7 @@ impl<'a> Model<'a> {
                     eos_token_generated = true;
                     break;
                 } else {
-                    let decoded = decode(&mut decoder, &tokenizer, token_id)?;
+                    let decoded = decode(&mut decoder, tokenizer, token_id)?;
                     print!("{decoded}");
                     stdout().flush()?;
                 }

@@ -82,17 +82,17 @@ pub struct Model<'a> {
 impl<'a> Model<'a> {
     pub fn new(
         tensors: &'a HashMap<String, Tensor>,
-        config: serde_json::Value,
+        config: &serde_json::Value,
     ) -> Result<Self, Box<dyn Error>> {
         let mut layers = Vec::new();
-        let num_hidden_layers = get_usize(&config, "/num_hidden_layers")?;
+        let num_hidden_layers = get_usize(config, "/num_hidden_layers")?;
         for i in 0..num_hidden_layers {
             layers.push(Layer::new(tensors, i)?);
         }
 
-        let num_e = get_usize(&config, "/hidden_size")?;
-        let num_h = get_usize(&config, "/num_attention_heads")?;
-        let num_k = get_usize(&config, "/num_key_value_heads")?;
+        let num_e = get_usize(config, "/hidden_size")?;
+        let num_h = get_usize(config, "/num_attention_heads")?;
+        let num_k = get_usize(config, "/num_key_value_heads")?;
         let num_i = num_e / num_h;
 
         Ok(Self {
@@ -106,15 +106,15 @@ impl<'a> Model<'a> {
             num_k,
             num_i,
 
-            eos_token_id: get_usize(&config, "/eos_token_id")?,
-            rms_norm_eps: get_f64(&config, "/rms_norm_eps")?,
-            rope_theta: get_f64(&config, "/rope_theta")?,
+            eos_token_id: get_usize(config, "/eos_token_id")?,
+            rms_norm_eps: get_f64(config, "/rms_norm_eps")?,
+            rope_theta: get_f64(config, "/rope_theta")?,
         })
     }
 
     pub fn run(
         &self,
-        tokenizer: Tokenizer,
+        tokenizer: &Tokenizer,
         temperature: f64,
         top_p: f64,
     ) -> Result<(), Box<dyn Error>> {
@@ -162,17 +162,17 @@ impl<'a> Model<'a> {
             // It may not work for the other llama models.
             let mut prompt_token_ids = Vec::new();
             if is_first {
-                prompt_token_ids.extend(tokenize(&tokenizer, " <|user|>\n")?);
+                prompt_token_ids.extend(tokenize(tokenizer, " <|user|>\n")?);
             } else {
                 prompt_token_ids.push(self.eos_token_id);
-                prompt_token_ids.extend(tokenize(&tokenizer, "\n")?);
-                prompt_token_ids.extend(tokenize(&tokenizer, "<|user|>\n")?);
+                prompt_token_ids.extend(tokenize(tokenizer, "\n")?);
+                prompt_token_ids.extend(tokenize(tokenizer, "<|user|>\n")?);
             }
             is_first = false;
-            prompt_token_ids.extend(tokenize(&tokenizer, prompt)?);
+            prompt_token_ids.extend(tokenize(tokenizer, prompt)?);
             prompt_token_ids.push(self.eos_token_id);
-            prompt_token_ids.extend(tokenize(&tokenizer, "\n")?);
-            prompt_token_ids.extend(tokenize(&tokenizer, "<|assistant|>\n")?);
+            prompt_token_ids.extend(tokenize(tokenizer, "\n")?);
+            prompt_token_ids.extend(tokenize(tokenizer, "<|assistant|>\n")?);
 
             let mut statistics = Statistics::new();
             for sub_position in 0.. {
@@ -199,7 +199,7 @@ impl<'a> Model<'a> {
                     if token_id == self.eos_token_id {
                         break;
                     } else {
-                        let decoded = decode(&mut decoder, &tokenizer, token_id)?;
+                        let decoded = decode(&mut decoder, tokenizer, token_id)?;
                         print!("{decoded}");
                         stdout().flush()?;
                     }
