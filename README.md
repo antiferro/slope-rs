@@ -18,7 +18,7 @@ cd slope-rs
 
 ### Step 2: Download the pretrained model
 
-We’ll download [TinyLlama](https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0) model from Hugging Face.
+We’ll download the [TinyLlama](https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0) model from Hugging Face.
 
 ```sh
 mkdir model
@@ -34,7 +34,7 @@ cargo build --release
 ### Step 4: Run
 
 ```sh
-cargo run --release model
+cargo run --release --quiet model
 ```
 
 You can chat with the model.
@@ -64,7 +64,7 @@ You can specify the sampling temperature (default: 1.0) and top-p (default: 0.75
 These values are responsible to the randomness of token sampling.
 
 ```sh
-cargo run -- --temperature 1.0 --top-p 0.75 model
+cargo run --release --quiet -- --temperature 1.0 --top-p 0.75 model
 ```
 
 ## Credits

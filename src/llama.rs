@@ -164,6 +164,7 @@ impl<'a> Model<'a> {
             if is_first {
                 prompt_token_ids.extend(tokenize(&tokenizer, " <|user|>\n")?);
             } else {
+                prompt_token_ids.push(self.eos_token_id);
                 prompt_token_ids.extend(tokenize(&tokenizer, "\n")?);
                 prompt_token_ids.extend(tokenize(&tokenizer, "<|user|>\n")?);
             }
