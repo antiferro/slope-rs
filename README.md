@@ -71,6 +71,14 @@ cargo run --release --quiet -- --temperature 1.0 --top-p 0.75 model
 
 ## Credits
 
+These are not formal academic acknowledgements but casual credits.
+
+- [*GPT in 60 Lines of NumPy*](https://jaykmody.com/blog/gpt-from-scratch/) for a reference implementation of the `gpt2` transformer.
+- [*Implementing A Byte Pair Encoding (BPE) Tokenizer From Scratch*](https://sebastianraschka.com/blog/2025/bpe-from-scratch.html) for a reference implementation of BPE tokenizer.
+- [This Jupyter Notebook](https://github.com/rasbt/LLMs-from-scratch/blob/main/ch05/07_gpt_to_llama/converting-gpt-to-llama2.ipynb) for a reference implementation of the `llama` transformer.
+- [llama2.c](https://github.com/karpathy/llama2.c) for a reference implementation of the `llama` transformer.
+- [tenferro](https://github.com/tensor4all/tenferro-rs) for providing me an amazing tensor library for Rust. This project couldn’t be possible if tenferro weren’t released.
+
 ## Development
 
 This is a hobby project of mine I started from scratch.
