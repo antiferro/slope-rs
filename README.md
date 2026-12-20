@@ -45,11 +45,11 @@ I’ve verified that this engine works with the following models.
 
 | Model                                                                                             | Type    | Task              |
 | ------------------------------------------------------------------------------------------------- | ------- | ----------------- |
-| (`TinyLlama/TinyLlama-1.1B-Chat-v1.0`)[https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0] | `llama` | Chat              |
-| (`openai-community/gpt2`)[https://huggingface.co/openai-community/gpt2]                           | `gpt2`  | Text completion   |
-| (`openai-community/gpt2-medium`)[https://huggingface.co/openai-community/gpt2-medium]             | `gpt2`  | Text completion   |
-| (`openai-community/gpt2-large`)[https://huggingface.co/openai-community/gpt2-large]               | `gpt2`  | Text completion   |
-| (`openai-community/gpt2-xl`)[https://huggingface.co/openai-community/gpt2-xl]                     | `gpt2`  | Text completion   |
+| [`TinyLlama/TinyLlama-1.1B-Chat-v1.0`](https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0) | `llama` | Chat              |
+| [`openai-community/gpt2`](https://huggingface.co/openai-community/gpt2)                           | `gpt2`  | Text completion   |
+| [`openai-community/gpt2-medium`](https://huggingface.co/openai-community/gpt2-medium)             | `gpt2`  | Text completion   |
+| [`openai-community/gpt2-large`](https://huggingface.co/openai-community/gpt2-large)               | `gpt2`  | Text completion   |
+| [`openai-community/gpt2-xl`](https://huggingface.co/openai-community/gpt2-xl)                     | `gpt2`  | Text completion   |
 
 To download one of them, please run this with replacing `<model>` with _Model_ in the table:
 
