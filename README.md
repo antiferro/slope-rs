@@ -18,7 +18,7 @@ cd slope-rs
 
 ### Step 2: Download the pretrained model
 
-We’ll download [TinyLlama-1.1B](https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0) model from Hugging Face.
+We’ll download [TinyLlama](https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0) model from Hugging Face.
 
 ```sh
 mkdir model
@@ -40,6 +40,23 @@ cargo run --release model
 You can chat with the model.
 
 ## Supported Models
+
+I’ve verified that this engine works with the following models.
+
+| Model                                                                                             | Type    | Task              |
+| ------------------------------------------------------------------------------------------------- | ------- | ----------------- |
+| (`TinyLlama/TinyLlama-1.1B-Chat-v1.0`)[https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0] | `llama` | Chat              |
+| (`openai-community/gpt2`)[https://huggingface.co/openai-community/gpt2]                           | `gpt2`  | Text completion   |
+| (`openai-community/gpt2-medium`)[https://huggingface.co/openai-community/gpt2-medium]             | `gpt2`  | Text completion   |
+| (`openai-community/gpt2-large`)[https://huggingface.co/openai-community/gpt2-large]               | `gpt2`  | Text completion   |
+| (`openai-community/gpt2-xl`)[https://huggingface.co/openai-community/gpt2-xl]                     | `gpt2`  | Text completion   |
+
+To download one of them, please run this with replacing `<model>` with _Model_ in the table:
+
+```sh
+mkdir model
+curl --remote-name --output-dir model --location 'https://huggingface.co/<model>/resolve/main/{model.safetensors,config.json,tokenizer.json}'
+```
 
 ## Credits
 
