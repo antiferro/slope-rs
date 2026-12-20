@@ -39,7 +39,7 @@ cargo run --release model
 
 You can chat with the model.
 
-## Supported Models
+## Supported models
 
 I’ve verified that this engine works with the following models.
 
@@ -51,11 +51,20 @@ I’ve verified that this engine works with the following models.
 | [`openai-community/gpt2-large`](https://huggingface.co/openai-community/gpt2-large)               | `gpt2`  | Text completion   |
 | [`openai-community/gpt2-xl`](https://huggingface.co/openai-community/gpt2-xl)                     | `gpt2`  | Text completion   |
 
-To download one of them, please run this with replacing `<model>` with _Model_ in the table:
+To download one of them, please run this in place of _Step 2_, replacing `<model>` with _Model_ in the table:
 
 ```sh
 mkdir model
 curl --remote-name --output-dir model --location 'https://huggingface.co/<model>/resolve/main/{model.safetensors,config.json,tokenizer.json}'
+```
+
+## Command line arguments
+
+You can specify the sampling temperature (default: 1.0) and top-p (default: 0.75).
+These values are responsible to the randomness of token sampling.
+
+```sh
+cargo run -- --temperature 1.0 --top-p 0.75 model
 ```
 
 ## Credits
