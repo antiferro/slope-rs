@@ -9,6 +9,36 @@ It is built on [tenferro](https://github.com/tensor4all/tenferro-rs), a Rust-nat
 
 ## Quickstart
 
+### Step 1: Clone this repository
+
+```sh
+git clone https://github.com/krswm/slope-rs.git
+cd slope-rs
+```
+
+### Step 2: Download the pretrained model
+
+We’ll download [TinyLlama-1.1B](https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0) model from Hugging Face.
+
+```sh
+mkdir model
+curl --remote-name --output-dir model --location 'https://huggingface.co/TinyLlama/TinyLlama-1.1B-Chat-v1.0/resolve/main/{model.safetensors,config.json,tokenizer.json}'
+```
+
+### Step 3: Build
+
+```sh
+cargo build --release
+```
+
+### Step 4: Run
+
+```sh
+cargo run --release model
+```
+
+You can chat with the model.
+
 ## Supported Models
 
 ## Credits
