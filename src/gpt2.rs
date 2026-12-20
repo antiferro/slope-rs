@@ -126,7 +126,7 @@ impl<'a> Model<'a> {
         println!(
             "\x1b[90m\
             The provided model is for text completion. \
-            Please type text after \x1b[3mprompt>\x1b[23m and hit the enter key. \
+            Please type text after \x1b[3mPROMPT>\x1b[23m and hit the enter key. \
             Control-C to quit.\
             \x1b[39m"
         );
@@ -153,7 +153,7 @@ impl<'a> Model<'a> {
 
         let mut prompt_buffer = String::new();
         let prompt = loop {
-            print!("\x1b[90mprompt>\x1b[39m ");
+            print!("\x1b[90mPROMPT>\x1b[39m ");
             stdout().flush()?;
             prompt_buffer.clear();
             if stdin().read_line(&mut prompt_buffer).is_err() {

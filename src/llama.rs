@@ -120,8 +120,8 @@ impl<'a> Model<'a> {
     ) -> Result<(), Box<dyn Error>> {
         println!(
             "\x1b[90m\
-            The provided model is for chat conversation. \
-            Please type text after \x1b[3mprompt>\x1b[23m and hit the enter key. \
+            The provided model is for chat. \
+            Please type text after \x1b[3mPROMPT>\x1b[23m and hit the enter key. \
             Control-C to quit.\
             \x1b[39m"
         );
@@ -149,7 +149,7 @@ impl<'a> Model<'a> {
         let mut is_first = true;
         let mut position = 0usize;
         loop {
-            print!("\x1b[90mprompt>\x1b[39m ");
+            print!("\x1b[90mPROMPT>\x1b[39m ");
             stdout().flush()?;
             let mut prompt_buffer = String::new();
             if stdin().read_line(&mut prompt_buffer).is_err() {
