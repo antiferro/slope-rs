@@ -125,7 +125,7 @@ fn main() {
 
     let tensors = {
         let path = arguments.model_dir.join("model.safetensors");
-        match safetenferro::load_safetensors_permuted(path) {
+        match antiferro_safetensors::load_safetensors_permuted(path) {
             Ok(tensors) => tensors,
             Err(err) => {
                 eprintln!("Sorry, an error occured while loading model.safetensors.");
