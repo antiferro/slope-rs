@@ -7,7 +7,7 @@ license = "AGPL-3.0-or-later"
 antiferro-safetensors = { git = "https://github.com/antiferro/safetensors-rs.git" }
 rand = "0.10"
 serde_json = "1.0"
-tenferro-cpu = "0.16"
-tenferro-einsum = "0.16"
-tenferro-runtime = "0.16"
-tenferro-tensor = "0.16"
+tenferro-cpu = "0.17"
+tenferro-einsum = { git = "https://github.com/tensor4all/tenferro-sci-rs.git", features = ["autodiff"] }
+tenferro-runtime = "0.17"
+tenferro-tensor = "0.17"
